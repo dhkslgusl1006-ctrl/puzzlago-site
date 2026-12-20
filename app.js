@@ -21,7 +21,9 @@ const ICON = {
   shuffle: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5C14 8 15 7 17 7h3M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>',
   flame: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4 0-6 1-9z" fill="#E8891C"/></svg>',
   coin: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#F2A23A"/><circle cx="12" cy="12" r="6" fill="none" stroke="#B86A0A" stroke-width="2"/></svg>',
-  star: (s, on = true) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21.1l1.4-7L2 9.3l7-.8z" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#12363D" stroke-width="1"/></svg>`
+  crown: (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="#2E1D03" opacity=".85"/></svg>`,
+  lock: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  star: (s, on = true) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21.1l1.4-7L2 9.3l7-.8z" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#1D2B2E" stroke-width="1.6"/></svg>`
 };
 
 const ISLANDS = [
@@ -33,6 +35,19 @@ const ISLANDS = [
   { id: 'emoji', day: '토', name: '이모지 번역섬', short: '이모지', title: '그림 문자를 말로 바꾸기', desc: '이모지 조합이 뜻하는 속담이나 영어 단어를 골라요.' },
   { id: 'treasure', day: '일', name: '보물 지도섬', short: '보물', title: '미니 퍼즐 5개 연속 풀기', desc: '한 주 동안 만난 섬의 미니 퍼즐을 이어 풀고 보물 상자를 열어요.' }
 ];
+const G = 'stroke="#1D2B2E" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round"';
+const EMBLEM = [
+  `<path d="M20 6l12 7v14l-12 7-12-7V13z" ${G}/><path d="M20 14l5 3v6l-5 3-5-3v-6z" fill="#E8891C"/>`,
+  `<path d="M9 9h10v10M23 9v22M23 20h8M11 25h8v6h-8z" ${G}/>`,
+  `<path d="M20 6l13 22H7z" ${G}/><circle cx="20" cy="21" r="4" fill="#E8891C"/>`,
+  `<path d="M20 7v24M8 13h24M12 31h16M8 13l-4 9h8zM32 13l-4 9h8z" ${G}/>`,
+  `<circle cx="17" cy="17" r="9" ${G}/><path d="M24 24l9 9" ${G}/><path d="M13 17h8" ${G}/>`,
+  `<path d="M7 10h26v16H18l-7 6v-6H7z" ${G}/><circle cx="15" cy="18" r="1.8" fill="#E8891C"/><circle cx="25" cy="18" r="1.8" fill="#E8891C"/>`,
+  `<path d="M7 16h26v15H7zM7 16a13 8 0 0 1 26 0M18 21h4v5h-4z" ${G}/>`
+];
+const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
+const plusOk = () => S.age && S.age.band !== 'child';
+const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 다시 풀기, 가족 6명, 광고 없음') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '가족' }, { id: 'forest', name: '숲', who: '두뇌 트레이닝' }];
 
 /* 저장 */
@@ -75,7 +90,7 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { clearInterval(timer); if (!S.age) return renderAgeGate(); view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking })[v](); window.scrollTo(0, 0); }
+function go(v) { clearInterval(timer); if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking, plus: renderPlus })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 function renderHome() {
@@ -87,22 +102,26 @@ function renderHome() {
     return `<button class="day ${st}" data-play="${i}" aria-label="${x.day}요일 ${x.name}${i === wi ? ', 오늘' : ', 연습하기'}"><i>${mark}</i>${x.day}<small>${x.short}</small></button>`;
   }).join('');
   const dt = parseDay(t);
+  const weekDone = ISLANDS.filter((x, i) => S.log[addDays(monday, i)]).length;
   app.innerHTML = `
   <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply">${statusPills()}</div>
-  <div class="pad"><div style="font-size:15px;color:var(--muted)">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일</div>
-    <h1 style="margin:2px 0 0;font-size:28px;line-height:1.2">오늘은 ${isl.name}!</h1></div>
+  <div class="pad"><div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일</div>
+    <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
   <div class="pad" style="margin-top:16px"><section class="hero">
-    <svg width="96" height="96" viewBox="0 0 150 150" aria-hidden="true" style="position:absolute;right:-10px;top:-10px;opacity:.35"><polygon points="17,8 133,8 17,124" fill="#F2A23A"/><polygon points="40,60 133,60 133,142 40,142" fill="#3DBFA0"/></svg>
-    <span class="tag">${done ? '오늘 완료' : '오늘의 도전'}</span>
-    <div class="jua" style="font-size:24px;margin-top:12px">${isl.title}</div>
-    <p style="font-size:14px;margin:4px 0 0;max-width:290px">${isl.desc}</p>
-    <button class="btn white" data-play="${wi}" style="width:100%;margin-top:18px">${done ? `별 ${S.log[t].stars}개 받았어요 · 다시 연습` : '도전하기'}</button>
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><span class="tag ${done ? '' : 'solid'}">${done ? `별 ${S.log[t].stars}개 받음` : '오늘의 퍼즐'}</span>
+        <div class="jua" style="font-size:25px;margin-top:14px;line-height:1.25">${isl.title}</div></div>
+      <span class="emblem">${emblem(wi)}</span></div>
+    <p style="font-size:14px;margin:8px 0 0;opacity:.9">${isl.desc}</p>
+    <div style="margin-top:12px;font-size:12.5px;opacity:.8">보통 3분이면 끝나요 · 별 3개, 코인 25개까지</div>
+    <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${done ? '한 번 더 풀어 보기' : '풀러 가기'}</button>
   </section></div>
   <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
     <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
-    <div class="sec"><h2>이번 주 섬 여행</h2><span>다른 섬은 눌러서 연습해요</span></div>
-    <div class="grid g7" style="gap:4px">${days}</div>
-    <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요.</p></div>
+    <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
+    <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
+    <div style="margin-top:16px">${plusBanner()}</div>
+    <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p></div>
   ${tabsNav('home')}`;
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); });
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => startPlay(+b.dataset.play));
@@ -322,8 +341,8 @@ MOD.cipher = (ctx, mini) => {
 
 /* 목: 숫자 저울섬 */
 const FRUIT = {
-  apple: { n: '사과', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8" fill="#E2553C"/><path d="M12 6c0-2 1-3 3-4" stroke="#12363D" stroke-width="1.5" fill="none"/><ellipse cx="15" cy="5" rx="3" ry="1.6" fill="#3DBFA0"/></svg>' },
-  banana: { n: '바나나', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c2 8 10 12 17 8-1 4-7 6-12 3S3 12 4 8z" fill="#F2C53A" stroke="#12363D" stroke-width="1"/></svg>' },
+  apple: { n: '사과', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8" fill="#E2553C"/><path d="M12 6c0-2 1-3 3-4" stroke="#1D2B2E" stroke-width="2" fill="none"/><ellipse cx="15" cy="5" rx="3" ry="1.6" fill="#3DBFA0"/></svg>' },
+  banana: { n: '바나나', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c2 8 10 12 17 8-1 4-7 6-12 3S3 12 4 8z" fill="#F2C53A" stroke="#1D2B2E" stroke-width="1.6"/></svg>' },
   melon: { n: '수박', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20a10 10 0 0 1-20 0z" fill="#2E9E6A"/><path d="M4 10h16a8 8 0 0 1-16 0z" fill="#F0705A"/></svg>' }
 };
 const side = items => items.map(([f, c]) => `<span class="row" style="gap:2px;align-items:center">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
@@ -457,10 +476,10 @@ function finish(idx, real, res) {
   }
   const share = `퍼즐라고 ${isl.name}\n${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${res.score}점 · ${res.share || ''}\n연속 ${S.streak}일`;
   app.innerHTML = `
-  <div class="pad" style="text-align:center;padding-top:32px"><div style="font-size:14px;color:var(--muted)">${isl.day}요일 ${isl.name} ${real ? '완료' : '연습 완료'}</div>
+  <div class="pad" style="text-align:center;padding-top:32px"><span class="emblem" style="margin:0 auto 12px">${emblem(idx)}</span><div class="eyebrow">${isl.day}요일 ${isl.name} ${real ? '완료' : '연습 완료'}</div>
     <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
     <div class="row" style="justify-content:center;margin-top:12px" role="img" aria-label="별 3개 중 ${stars}개">${[0, 1, 2].map(k => ICON.star(k === 1 ? 64 : 52, k < stars)).join('')}</div>
-    <div class="jua" style="font-size:52px;line-height:1.1;color:var(--teal)">${res.score}점</div></div>
+    <div class="jua" style="font-size:56px;line-height:1.1;color:var(--teal2)">${res.score}<span style="font-size:24px">점</span></div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
@@ -469,7 +488,8 @@ function finish(idx, real, res) {
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">가족에게 보낼 결과 (정답은 숨겨져요)</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn line" id="copy">결과 복사</button><button class="btn main" data-go="home">홈으로</button></div>
-    <button class="btn line" data-go="rewards" style="margin-bottom:24px">보상함 보기</button></div>`;
+    <button class="btn line" data-go="rewards">보상함 보기</button>
+    ${plusBanner('놓친 섬도 다시 풀고 싶다면', '퍼즐라고 플러스로 지난 섬 다시 풀기')}<div style="height:16px"></div></div>`;
   app.querySelector('#copy').onclick = async e => { try { await navigator.clipboard.writeText(share); e.target.textContent = '복사했어요'; } catch (err) { e.target.textContent = '복사가 막혔어요'; } };
   bindNav();
   window.scrollTo(0, 0);
@@ -486,12 +506,12 @@ function renderRewards() {
   let body = '';
   if (tab === 'streak') body = `<section class="hero" style="border-radius:20px"><div class="row" style="align-items:center;gap:10px">${ICON.flame.replace(/16/g, '36')}<div><div class="jua" style="font-size:26px">${S.streak}일 연속 도전 중</div><div style="font-size:13px">방파제 ${S.shields}개 · 최고 기록 ${S.best}일</div></div></div></section>
     <section class="card list" style="padding:2px 16px">${miles.map(([d, p]) => { const got = S.claimed[d]; return `<div><span class="dot" style="${got ? 'background:var(--mint)' : 'background:#fff;border:3px solid var(--orange2)'}">${got ? '완료' : `${Math.max(0, d - S.streak)}일`}</span><div style="flex:1"><b>${d}일</b><div style="font-size:13px;color:var(--muted)">${p}</div></div><small style="font-weight:700;color:${got ? 'var(--good)' : 'var(--gold)'}">${got ? '받음' : `${Math.max(0, d - S.streak)}일 남음`}</small></div>`; }).join('')}</section>`;
-  if (tab === 'badge') body = `<div class="grid g3">${badges.map(([n, how, v, goal]) => { const on = v >= goal; return `<div class="badge ${on ? '' : 'off'}"><svg width="48" height="48" viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,2 39,12 39,32 22,42 5,32 5,12" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#12363D" stroke-width="1.5"/></svg><div>${esc(n)}</div><small>${how} ${Math.min(v, goal)}/${goal}</small></div>`; }).join('')}</div>`;
+  if (tab === 'badge') body = `<div class="grid g3">${badges.map(([n, how, v, goal]) => { const on = v >= goal; return `<div class="badge ${on ? '' : 'off'}"><svg width="48" height="48" viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,2 39,12 39,32 22,42 5,32 5,12" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#1D2B2E" stroke-width="2"/></svg><div>${esc(n)}</div><small>${how} ${Math.min(v, goal)}/${goal}</small></div>`; }).join('')}</div>`;
   if (tab === 'shop') body = `<div style="display:flex;flex-direction:column;gap:10px">${shop.map(([id, n, d, p, c]) => `<div class="card row" style="align-items:center;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:${c};flex:none"></span><div style="flex:1"><b>${n}</b><div style="font-size:12px;color:var(--muted)">${d}</div></div><button class="btn main" data-buy="${id}" data-p="${p}" style="min-height:44px;font-size:13px" ${(id === 'hat' && S.hat) || (id === 'shield' && S.shields >= 2) || S.coins < p ? 'disabled' : ''}>코인 ${p}</button></div>`).join('')}
     ${Ads.canShow() ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn line" data-ad="hint" style="min-height:44px;font-size:13px">광고 보고 힌트 1개</button><button class="btn line" data-ad="shield" style="min-height:44px;font-size:13px" ${S.shields >= 2 ? 'disabled' : ''}>광고 보고 방파제</button></div>` : ''}
     <p class="note">코인은 퍼즐로만 모을 수 있어요. 결제로 점수나 순위를 살 수 없어요.</p>
     <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
-  app.innerHTML = `<div class="top"><h1 style="margin:0;font-size:28px">보상함</h1><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
+  app.innerHTML = `<div class="top"><div><h1 style="margin:0;font-size:28px">보상함</h1></div><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
     <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${body}
     <button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button></div>
     ${tabsNav('rewards')}`;
@@ -509,22 +529,57 @@ function renderRewards() {
   bindNav();
 }
 
+/* 퍼즐라고 플러스 소개 (결제는 Google Play 출시 때 연결) */
+let plusPlan = 'year';
+function renderPlus() {
+  view = 'plus';
+  const perks = [
+    ['지난 섬 다시 풀기', '바빠서 놓친 요일 퍼즐도 나중에 풀 수 있어요.'],
+    ['가족 프로필 6명', '아이는 보호자 계정 아래 프로필로 들어와요. 랭킹도 진짜 가족끼리.'],
+    ['주말 보너스 섬', '토요일마다 플러스에만 있는 퍼즐이 하나 더 열려요.'],
+    ['광고 없이', '힌트와 방파제를 광고 대신 매주 받아요.'],
+    ['힌트 하루 3개', '막히면 코인 아끼지 말고 쓰세요.']
+  ];
+  const plans = [['month', '한 달씩', '3,900원', '언제든 해지'], ['year', '1년 한 번에', '39,000원', '한 달에 3,250원꼴']];
+  const waiting = !!S.plusWait;
+  app.innerHTML = `<div class="dark">
+    <div class="top"><button class="iconbtn" data-go="home" aria-label="홈으로">${ICON.back}</button><span style="font-weight:700">퍼즐라고 플러스</span><span style="width:44px"></span></div>
+    <div class="pad" style="padding-top:6px">
+      <h1 style="margin:0;font-size:28px;line-height:1.3">더 풀고 싶은<br>가족을 위한 플러스</h1>
+      <p style="margin:8px 0 0;font-size:14.5px;color:var(--muted)">매일 퍼즐, 별, 코인, 배지는 지금처럼 무료예요.</p></div>
+    <div class="pad" style="margin-top:18px"><section class="glass list" style="padding:4px 16px">
+      ${perks.map(([h, d]) => `<div style="align-items:flex-start"><span class="check" aria-hidden="true">✓</span><div><b style="font-size:15px">${h}</b><div style="font-size:13px;color:var(--muted);margin-top:1px">${d}</div></div></div>`).join('')}
+    </section></div>
+    <div class="pad" style="margin-top:18px;display:flex;flex-direction:column;gap:10px" role="radiogroup" aria-label="요금제">
+      ${plans.map(([id, n, p, sub]) => `<button class="price" data-plan="${id}" role="radio" aria-checked="${plusPlan === id}" aria-pressed="${plusPlan === id}"><div class="row" style="justify-content:space-between;align-items:center"><div><b style="font-size:16px">${n}</b><div style="font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</div></div><span class="jua" style="font-size:24px">${p}</span></div></button>`).join('')}
+    </div>
+    <div class="pad" style="margin-top:20px;padding-bottom:32px">
+      <button class="btn gold" id="plusGo" style="width:100%" ${waiting ? 'disabled' : ''}>${waiting ? '대기 명단에 올렸어요' : '출시되면 알려 주세요'}</button>
+      <p class="note" style="margin:12px 0 0">아직 결제는 받지 않아요. 눌러도 돈이 나가지 않아요.<br>Google Play에 나오면 이 기기에서 먼저 알려 드릴게요.${S.age?.band === 'teen' ? '<br>구독은 보호자와 함께 정해 주세요.' : ''}</p></div>
+  </div>`;
+  app.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { plusPlan = b.dataset.plan; renderPlus(); });
+  app.querySelector('#plusGo').onclick = () => { S.plusWait = plusPlan; save(); toast('대기 명단에 올렸어요'); renderPlus(); };
+  bindNav();
+  window.scrollTo(0, 0);
+}
+
 /* 처음 켤 때: 연령 확인 */
 function renderAgeGate() {
   clearInterval(timer); view = 'age';
   const y = new Date().getFullYear();
   const years = Array.from({ length: 100 }, (_, i) => y - i);
-  app.innerHTML = `<div class="pad" style="display:flex;flex-direction:column;gap:16px;padding-top:40px;min-height:100vh">
-    <img src="logo.png" alt="퍼즐라고" style="width:180px;margin:0 auto">
-    <section class="card" style="display:flex;flex-direction:column;gap:12px">
-      <h1 class="jua" style="margin:0;font-size:24px;text-align:center">반가워요!</h1>
-      <p style="margin:0;text-align:center;font-size:15px">알맞은 퍼즐을 보여 드리려고 해요.<br>태어난 해를 골라 주세요.</p>
-      <label class="note" for="birthYear" style="font-size:13px">태어난 해</label>
-      <select id="birthYear" class="field" style="font-size:20px"><option value="">선택해 주세요</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
-      <button class="btn main" id="ageOk" disabled>시작하기</button>
+  app.innerHTML = `<div class="pad" style="display:flex;flex-direction:column;gap:18px;padding-top:36px;min-height:100vh">
+    <img src="logo.png" alt="퍼즐라고" style="width:190px;margin:0 auto;mix-blend-mode:multiply">
+    <div class="week"><div class="grid g7" style="gap:2px">${ISLANDS.map((x, i) => `<div class="day"><i style="width:38px;height:38px;border-style:solid">${emblem(i, 24)}</i>${x.day}<small>${x.short}</small></div>`).join('')}</div></div>
+    <h1 style="margin:0;font-size:26px;line-height:1.35;text-align:center">요일마다 다른 섬,<br>하루에 퍼즐 하나씩.</h1>
+    <section class="card" style="display:flex;flex-direction:column;gap:10px;padding:18px">
+      <label for="birthYear" style="font-size:15px;font-weight:700">태어난 해를 골라 주세요</label>
+      <p style="margin:-6px 0 4px;font-size:13px;color:var(--muted)">나이에 맞는 난이도와 화면을 보여 드려요.</p>
+      <select id="birthYear" class="field"><option value="">선택해 주세요</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
+      <button class="btn gold" id="ageOk" disabled>시작하기</button>
       <button class="btn" id="ageSkip" style="color:var(--muted);font-size:14px;font-weight:500;min-height:44px">말하고 싶지 않아요</button>
     </section>
-    <p class="note">태어난 해는 저장하지 않아요. 이 기기 안에서만 연령대를 기억해요.</p></div>`;
+    <p class="note" style="margin:0 0 24px">태어난 해는 저장하지 않아요. 이 기기에 연령대만 기억해요.</p></div>`;
   const sel = app.querySelector('#birthYear'), ok = app.querySelector('#ageOk');
   sel.onchange = () => { ok.disabled = !sel.value; };
   const done = band => {
@@ -548,11 +603,12 @@ function renderRanking() {
   app.innerHTML = `<div class="top" style="display:block"><h1 style="margin:0;font-size:28px">우리 가족 랭킹</h1><div style="font-size:13px;color:var(--muted)">이번 주 별 순위 · 월요일에 새로 시작해요</div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:14px">
     <div class="seg" role="tablist">${MODES.map(m => `<button role="tab" aria-selected="${rankTab === m.id}" data-r="${m.id}">${m.name}</button>`).join('')}</div>
-    <section class="card list" style="padding:2px 16px">${list.map(([n, s], i) => `<div style="${n === '나' ? 'background:#FFF4E2;margin:0 -16px;padding:12px 16px' : ''}"><b style="width:20px;color:${i === 0 ? 'var(--gold)' : 'var(--muted)'}">${i + 1}</b><span class="dot" style="background:${['#F2A23A', '#7FC8D0', '#3DBFA0', '#F3E4C6'][i] || '#F3E4C6'};font-family:Jua;font-size:16px">${esc(n[0])}</span><b style="flex:1">${esc(n)}</b><span>별 ${s}</span></div>`).join('')}</section>
+    <section class="card list" style="padding:2px 16px">${list.map(([n, s], i) => `<div style="${n === '나' ? 'background:#FFE3B0;margin:0 -16px;padding:12px 16px' : ''}"><b style="width:20px;color:${i === 0 ? 'var(--gold)' : 'var(--muted)'}">${i + 1}</b><span class="dot" style="background:${['#F2A23A', '#7FC8D0', '#3DBFA0', '#F3E4C6'][i] || '#F3E4C6'};font-family:Jua;font-size:16px">${esc(n[0])}</span><b style="flex:1">${esc(n)}</b><span>별 ${s}</span></div>`).join('')}</section>
     <p class="note" style="margin:-6px 0 0">가족 기록은 예시예요. 실제 친구 연결은 앱 버전에서 만들어요.</p>
     <section class="card" style="background:var(--mintbg)"><div class="row" style="justify-content:space-between;font-weight:700;font-size:14px"><span>함께 목표: 모두 주 5일 완료</span><span style="color:var(--teal)">${Object.keys(S.log).filter(d => d >= monday).length} / 5일</span></div>
       <div class="bar" style="background:#fff;margin-top:8px"><div style="width:${Math.min(100, Object.keys(S.log).filter(d => d >= monday).length * 20)}%"></div></div><div style="font-size:12px;margin-top:6px">성공하면 가족 모두 코인 50을 받아요 (${donePeople}명)</div></section>
-    <button class="btn line" id="invite" style="border-style:dashed;margin-bottom:16px">친구 코드 복사 · PZL-7K2Q</button></div>
+    <button class="btn line" id="invite" style="border-style:dashed">친구 코드 복사 · PZL-7K2Q</button>
+    ${plusBanner('진짜 가족 리그 만들기', '플러스로 가족 6명 프로필과 실시간 랭킹')}<div style="height:16px"></div></div>
   ${tabsNav('ranking')}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rankTab = b.dataset.r; renderRanking(); });
   app.querySelector('#invite').onclick = async e => { try { await navigator.clipboard.writeText('퍼즐라고 친구 코드 PZL-7K2Q'); toast('친구 코드를 복사했어요'); } catch (err) { toast('복사가 막혔어요. 코드: PZL-7K2Q'); } };
