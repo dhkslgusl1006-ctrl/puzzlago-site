@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>퍼즐라고</title>
+<meta name="claude:search" content="퍼즐라고는 요일마다 다른 섬의 퍼즐을 하루 한 번 푸는 모바일 웹 게임입니다. 영어 알파벳 벌집 단어 만들기, 한글 자모 조립, 도형 암호, 숫자 저울, 초성 퀴즈, 이모지 속담 맞히기, 일요일 보물 지도가 있습니다. 크림색 종이 바탕에 청록, 민트, 주황 색을 쓰고 별, 코인, 연속 출석, 배지 보상이 있습니다. 데일리 퍼즐, 단어 게임, 두뇌 트레이닝.">
+<meta name="description" content="퍼즐라고는 매일 하나씩 푸는 단어·숫자 퍼즐 게임이에요. 영어 알파벳 벌집, 한글 자모 조립, 도형 암호, 초성 퀴즈, 이모지 속담까지 요일마다 다른 섬에 도전하고 별과 코인을 모아요.">
+<link rel="canonical" href="https://puzzlago.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="퍼즐라고">
+<meta property="og:title" content="퍼즐라고 · 매일 하나씩 푸는 단어·숫자 퍼즐">
+<meta property="og:description" content="요일마다 다른 섬의 퍼즐에 도전해요. 아이부터 어른까지 새싹, 나무, 숲 난이도로 함께해요.">
+<meta property="og:url" content="https://puzzlago.com/">
+<meta property="og:image" content="https://puzzlago.com/og-image.png">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0F5F6B">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"WebSite","name":"퍼즐라고","alternateName":"Puzzlago","url":"https://puzzlago.com/","inLanguage":"ko-KR"},
+{"@type":"Organization","name":"퍼즐라고","url":"https://puzzlago.com/","logo":"https://puzzlago.com/icon.png"},
+{"@type":"VideoGame","name":"퍼즐라고","url":"https://puzzlago.com/","genre":["Puzzle","Word game"],"gamePlatform":["Web browser","Android"],"applicationCategory":"Game","inLanguage":"ko-KR","offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"description":"요일마다 다른 섬의 단어·숫자 퍼즐을 하루 한 번 푸는 게임"}]}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#FCEFD8;--ink:#12363D;--muted:#55676B;--teal:#0F5F6B;--teal2:#0A4650;--mint:#3DBFA0;--mintbg:#DDF4EC;--orange:#F2A23A;--orange2:#E8891C;--line:#EBD9B8;--sand:#F3E4C6;--card:#FFFFFF;--bad:#B4441C;--good:#0F7A5C;--gold:#A85A00}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.5 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--orange2);outline-offset:2px}
+button:disabled{cursor:default;opacity:.45}
+h1,h2,.jua{font-family:Jua,'Noto Sans KR',sans-serif;font-weight:400}
+#app{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 16px 8px}
+.pill{display:inline-flex;align-items:center;gap:4px;background:var(--card);border-radius:999px;padding:6px 12px;font-weight:700;font-size:14px}
+.pad{padding:0 16px}
+.card{background:var(--card);border-radius:18px;padding:14px 16px}
+.hero{background:var(--teal);color:#fff;border-radius:24px;padding:20px;position:relative;overflow:hidden}
+.tag{display:inline-block;background:var(--orange);color:var(--ink);font-weight:700;font-size:12px;border-radius:999px;padding:4px 10px}
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:52px;border-radius:16px;font-weight:700;font-size:16px;padding:0 16px}
+.btn.main{background:var(--teal);color:#fff}
+.btn.white{background:#fff;color:var(--teal);font-family:Jua,sans-serif;font-size:20px;font-weight:400}
+.btn.mint{background:var(--mint);color:var(--ink);font-family:Jua,sans-serif;font-size:19px;font-weight:400}
+.btn.line{border:2px solid var(--ink);color:var(--ink)}
+.row{display:flex;gap:8px}
+.grid{display:grid;gap:8px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g5{grid-template-columns:repeat(5,minmax(0,1fr))}.g7{grid-template-columns:repeat(7,minmax(0,1fr))}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--sand);padding:4px;border-radius:14px}
+.seg button{min-height:44px;border-radius:10px;font-weight:700;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed=true],.seg button[aria-selected=true]{background:#fff;color:var(--ink)}
+.mode{min-height:64px;border-radius:16px;background:#fff;border:2px solid var(--line);text-align:center;padding:6px 4px}
+.mode[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.mode b{display:block;font-family:Jua,sans-serif;font-weight:400;font-size:18px}.mode small{font-size:11px}
+.day{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:700}
+.day i{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;background:#fff;border:2px dashed #D9C29A}
+.day.done i{background:var(--mint);border:0}
+.day.today i{background:var(--orange2);border:0;box-shadow:0 0 0 3px #FFE2C2}
+.day.chest i{background:var(--orange);border:0}
+.day small{font-weight:400;color:var(--muted);font-size:11px}
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin:20px 0 8px}
+.sec h2{margin:0;font-family:'Noto Sans KR',sans-serif;font-weight:700;font-size:16px}
+.sec span{font-size:12px;color:var(--muted)}
+nav.tabs{margin-top:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#fff;border-top:1px solid var(--line);padding:6px 8px 18px;position:sticky;bottom:0}
+nav.tabs button{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--muted)}
+nav.tabs button[aria-current=page]{color:var(--teal);font-weight:700}
+.ico{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn{width:44px;height:44px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center}
+.msg{min-height:22px;font-size:14px;font-weight:700;text-align:center}
+.msg.bad{color:var(--bad)}.msg.good{color:var(--good)}.msg.gold{color:var(--gold)}.msg.info{color:var(--muted)}
+.chip{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;background:var(--mintbg);color:var(--teal)}
+.chip.gold{background:var(--orange);color:var(--ink)}
+.bar{height:10px;border-radius:999px;background:var(--sand);overflow:hidden}.bar>div{height:100%;background:var(--mint);border-radius:999px}
+.hive{position:relative;width:264px;height:236px;margin:4px auto 0}
+.hex{position:absolute;width:88px;height:76px;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);background:#fff;font-family:Jua,sans-serif;font-size:30px}
+.hex.c{background:var(--orange2)}
+.hex:active,.key:active,.tile:active{transform:scale(.94)}
+.key{min-height:50px;border-radius:12px;background:#fff;font-family:Jua,sans-serif;font-size:22px;box-shadow:0 2px 0 var(--line)}
+.tile{min-height:54px;border-radius:14px;background:#fff;font-size:24px;font-weight:700;box-shadow:0 2px 0 var(--line)}
+.slot{width:56px;height:64px;border-radius:14px;background:#fff;border:2px dashed #D9C29A;display:flex;align-items:center;justify-content:center;font-family:Jua,sans-serif;font-size:34px}
+.slot.on{border:3px solid var(--orange2)}.slot.fill{border:2px solid var(--ink)}.slot.ok{background:var(--mint);border:0}
+.big{font-family:Jua,sans-serif;font-size:34px;letter-spacing:2px;text-align:center;min-height:48px}
+.opt{width:100%;text-align:left;min-height:56px;border-radius:14px;background:#fff;padding:10px 14px;font-weight:500;box-shadow:0 2px 0 var(--line)}
+.opt.no{opacity:.4;text-decoration:line-through}.opt.yes{background:var(--mint)}
+.field{width:100%;min-height:56px;border-radius:14px;border:2px solid var(--ink);background:#fff;padding:0 14px;font-size:22px;font-family:Jua,sans-serif;text-align:center}
+.eq{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;background:#fff;border-radius:14px;padding:8px;font-family:Jua,sans-serif;font-size:24px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:12px 16px;font-weight:700;font-size:14px;max-width:90vw;z-index:9;text-align:center}
+.list>div{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--sand)}.list>div:last-child{border-bottom:0}
+.dot{width:40px;height:40px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:var(--sand)}
+.badge{background:#fff;border-radius:16px;padding:12px 6px;text-align:center;font-size:13px;font-weight:700}
+.badge small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.badge.off{opacity:.7}
+.note{font-size:12px;color:var(--muted);text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app"><main class="pad">
+<h1>퍼즐라고 · 매일 하나씩 푸는 단어·숫자 퍼즐</h1>
+<p>요일마다 다른 섬의 퍼즐에 도전하고 별과 코인, 연속 출석 보상을 모아요. 새싹(어린이), 나무(가족), 숲(두뇌 트레이닝) 난이도가 있어요.</p>
+<ul><li>월요일 알파벳 벌집섬: 영어 알파벳 7글자로 단어 만들기</li><li>화요일 자모 공방섬: 한글 자음과 모음 조립하기</li><li>수요일 도형 암호섬: 도형 속 숫자로 암호 풀기</li><li>목요일 숫자 저울섬: 저울로 무게 추리하기</li><li>금요일 초성 탐정섬: 초성과 단서로 낱말 찾기</li><li>토요일 이모지 번역섬: 이모지로 속담과 영어 단어 맞히기</li><li>일요일 보물 지도섬: 미니 퍼즐 5개 연속 풀기</li></ul>
+<p>퍼즐을 불러오는 중이에요.</p></main></div>
+<script src="data/hives.js"></script>
+<script src="data/words.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

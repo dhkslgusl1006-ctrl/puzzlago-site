@@ -1,0 +1,563 @@
+/* 퍼즐라고 웹 프로토타입. 화면 그리기, 7개 섬 퍼즐, 보상 저장 */
+{
+const app = document.getElementById('app');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad2 = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const dayNum = s => Math.round(parseDay(s).getTime() / 864e5);
+const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return ymd(d); };
+const weekIdx = s => (parseDay(s).getDay() + 6) % 7; // 월=0 ... 일=6
+const rngOf = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const shuffle = (a, r = Math.random) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const today = () => ymd(new Date());
+
+const ICON = {
+  back: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  home: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  gift: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/></svg>',
+  rank: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V12h4v8M10 20V6h4v14M16 20v-6h4v6"/></svg>',
+  bulb: '<svg class="ico" style="width:18px;height:18px" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/></svg>',
+  shuffle: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5C14 8 15 7 17 7h3M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>',
+  flame: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4 0-6 1-9z" fill="#E8891C"/></svg>',
+  coin: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#F2A23A"/><circle cx="12" cy="12" r="6" fill="none" stroke="#B86A0A" stroke-width="2"/></svg>',
+  star: (s, on = true) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21.1l1.4-7L2 9.3l7-.8z" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#12363D" stroke-width="1"/></svg>`
+};
+
+const ISLANDS = [
+  { id: 'hive', day: '월', name: '알파벳 벌집섬', short: '벌집', title: '7글자로 단어 만들기', desc: '가운데 글자를 꼭 넣어 영어 단어를 최대한 많이 찾아요. 7글자를 모두 쓰면 황금 단어!' },
+  { id: 'jamo', day: '화', name: '자모 공방섬', short: '자모', title: '자음과 모음 조립하기', desc: '한글 자음과 모음 블록을 순서대로 눌러 힌트에 맞는 낱말을 완성해요.' },
+  { id: 'cipher', day: '수', name: '도형 암호섬', short: '암호', title: '도형 속 숫자로 암호 풀기', desc: '도형마다 숨은 규칙으로 물음표 숫자를 찾고, 위에서부터 읽어 자물쇠를 열어요.' },
+  { id: 'scale', day: '목', name: '숫자 저울섬', short: '저울', title: '저울로 무게 추리하기', desc: '저울이 알려주는 식을 보고 과일 하나의 무게를 맞혀요.' },
+  { id: 'chosung', day: '금', name: '초성 탐정섬', short: '초성', title: '초성과 단서로 범인 단어 찾기', desc: '단서를 적게 볼수록 높은 점수! 초성에 맞는 낱말을 입력해요.' },
+  { id: 'emoji', day: '토', name: '이모지 번역섬', short: '이모지', title: '그림 문자를 말로 바꾸기', desc: '이모지 조합이 뜻하는 속담이나 영어 단어를 골라요.' },
+  { id: 'treasure', day: '일', name: '보물 지도섬', short: '보물', title: '미니 퍼즐 5개 연속 풀기', desc: '한 주 동안 만난 섬의 미니 퍼즐을 이어 풀고 보물 상자를 열어요.' }
+];
+const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '가족' }, { id: 'forest', name: '숲', who: '두뇌 트레이닝' }];
+
+/* 저장 */
+const KEY = 'puzzlago.v1';
+const fresh = () => ({ mode: 'tree', coins: 100, stars: 0, streak: 0, best: 0, lastDone: null, shields: 0, hints: 0, hat: false, golden: 0, plays: 0, isle: [0, 0, 0, 0, 0, 0, 0], claimed: {}, log: {} });
+let S = fresh();
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+
+/* 연령 확인과 광고 정책
+   - 처음 켤 때 태어난 해만 물어요. 기준 나이를 화면에 알려 주지 않고, 기본값도 비워 둬요(중립 연령 확인).
+   - 태어난 해는 저장하지 않고 연령대(child/teen/adult)만 기기에 저장해요.
+   - 13세 미만이거나 답하지 않으면 어린이로 봐요: 광고를 전혀 보여 주지 않아요.
+   - 13세 이상은 스스로 누를 때만 보는 보상형 광고(힌트, 방파제)만 허용해요. 18세 미만은 맞춤형 광고를 끕니다.
+   - 광고는 가족 정책 인증을 받은 광고 SDK가 window.PZ_ADS 로 연결됐을 때만 켜져요. 지금은 연결된 SDK가 없어요. */
+const AGE_LIMIT_CHILD = 13, AGE_LIMIT_ADULT = 18;
+const ageBandOf = year => {
+  if (!year) return 'child';
+  const age = new Date().getFullYear() - year; // 생일 전일 수 있어 한 살 많게 계산될 수 있으니 경계는 보수적으로
+  return age - 1 < AGE_LIMIT_CHILD ? 'child' : age - 1 < AGE_LIMIT_ADULT ? 'teen' : 'adult';
+};
+const Ads = {
+  canShow: () => !!S.age && S.age.band !== 'child' && !!window.PZ_ADS,
+  personalized: () => S.age?.band === 'adult',
+  // 보상형 광고: 사용자가 버튼을 눌렀을 때만 호출. 다 보면 onReward 실행.
+  showRewarded(kind, onReward) {
+    if (!Ads.canShow()) return false;
+    window.PZ_ADS.showRewarded({ kind, personalized: Ads.personalized(), childDirected: false }).then(ok => { if (ok) onReward(); }).catch(() => toast('광고를 불러오지 못했어요'));
+    return true;
+  }
+};
+
+let view = 'home', tab = 'streak', rankTab = null, timer = null, toastT = null;
+const toast = t => { document.querySelector('.toast')?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => d.remove(), 2600); };
+
+/* 공통 머리와 아래 탭 */
+const statusPills = () => `<div class="row"><span class="pill">${ICON.flame}${S.streak}일</span><span class="pill">${ICON.coin}${S.coins}</span></div>`;
+const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
+  <button data-go="home" ${cur === 'home' ? 'aria-current="page"' : ''}>${ICON.home}홈</button>
+  <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
+  <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
+const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+function go(v) { clearInterval(timer); if (!S.age) return renderAgeGate(); view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking })[v](); window.scrollTo(0, 0); }
+
+/* 홈 */
+function renderHome() {
+  const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
+  const monday = addDays(t, -wi);
+  const days = ISLANDS.map((x, i) => {
+    const d = addDays(monday, i), st = S.log[d] ? 'done' : i === wi ? 'today' : i === 6 ? 'chest' : '';
+    const mark = S.log[d] ? '완료' : i === wi ? '오늘' : i === 6 ? '?' : '';
+    return `<button class="day ${st}" data-play="${i}" aria-label="${x.day}요일 ${x.name}${i === wi ? ', 오늘' : ', 연습하기'}"><i>${mark}</i>${x.day}<small>${x.short}</small></button>`;
+  }).join('');
+  const dt = parseDay(t);
+  app.innerHTML = `
+  <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply">${statusPills()}</div>
+  <div class="pad"><div style="font-size:15px;color:var(--muted)">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일</div>
+    <h1 style="margin:2px 0 0;font-size:28px;line-height:1.2">오늘은 ${isl.name}!</h1></div>
+  <div class="pad" style="margin-top:16px"><section class="hero">
+    <svg width="96" height="96" viewBox="0 0 150 150" aria-hidden="true" style="position:absolute;right:-10px;top:-10px;opacity:.35"><polygon points="17,8 133,8 17,124" fill="#F2A23A"/><polygon points="40,60 133,60 133,142 40,142" fill="#3DBFA0"/></svg>
+    <span class="tag">${done ? '오늘 완료' : '오늘의 도전'}</span>
+    <div class="jua" style="font-size:24px;margin-top:12px">${isl.title}</div>
+    <p style="font-size:14px;margin:4px 0 0;max-width:290px">${isl.desc}</p>
+    <button class="btn white" data-play="${wi}" style="width:100%;margin-top:18px">${done ? `별 ${S.log[t].stars}개 받았어요 · 다시 연습` : '도전하기'}</button>
+  </section></div>
+  <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
+    <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
+    <div class="sec"><h2>이번 주 섬 여행</h2><span>다른 섬은 눌러서 연습해요</span></div>
+    <div class="grid g7" style="gap:4px">${days}</div>
+    <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요.</p></div>
+  ${tabsNav('home')}`;
+  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); });
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => startPlay(+b.dataset.play));
+  bindNav();
+}
+
+/* 퍼즐 화면 공통 */
+function startPlay(idx) {
+  clearInterval(timer);
+  view = 'play';
+  const t = today(), real = idx === weekIdx(t) && !S.log[t];
+  const isl = ISLANDS[idx], mode = S.mode, seed = dayNum(t) * 7 + idx;
+  const limit = mode === 'forest' ? (isl.id === 'treasure' ? 300 : 180) : 0;
+  let left = limit;
+  app.innerHTML = `
+  <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드${real ? '' : ' · 연습'}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
+    <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
+  ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
+  <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
+  const hintLbl = () => { app.querySelector('#hintLbl').textContent = S.hints > 0 ? `힌트 ${S.hints}개` : mode === 'sprout' ? '힌트 무료' : '힌트 30'; };
+  hintLbl();
+  if (limit) {
+    const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
+    draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (!left) clearInterval(timer); }, 1000);
+  }
+  app.querySelector('#back').onclick = () => go('home');
+  const ctx = {
+    mode, rng: rngOf(seed), seed, week: Math.floor(dayNum(t) / 7), mini: false,
+    el: app.querySelector('#stage'),
+    useHint() {
+      if (S.hints > 0) { S.hints--; save(); hintLbl(); return true; }
+      if (mode === 'sprout') return true;
+      if (S.coins >= 30) { S.coins -= 30; save(); return true; }
+      toast('코인이 부족해요. 퍼즐을 풀어 코인을 모아요'); return false;
+    },
+    timeBonus: () => limit ? Math.min(left, 60) : 0,
+    done(res) { clearInterval(timer); finish(idx, real, res); }
+  };
+  let hintFn = null;
+  ctx.setHint = f => { hintFn = f; };
+  app.querySelector('#hint').onclick = () => { if (hintFn && ctx.useHint()) hintFn(); };
+  if (isl.id === 'treasure') treasure(ctx); else MOD[isl.id](ctx);
+}
+
+/* 점수 계산 (기획서 기준) */
+function scoreOf(ctx, wrong, hints) {
+  const lines = [['정답', 100]];
+  if (!wrong && !hints) lines.push(['한 번에 맞힘', 30]);
+  const hp = ctx.mode === 'sprout' ? 0 : hints * 20;
+  if (hints) lines.push([`힌트 ${hints}번`, -hp]);
+  if (wrong) lines.push([`오답 ${wrong}번`, -Math.min(wrong * 5, 30)]);
+  const tb = ctx.timeBonus(); if (tb) lines.push(['시간 보너스', tb]);
+  return { score: lines.reduce((n, l) => n + l[1], 0), lines };
+}
+const starsOf = (score, mode) => score >= (mode === 'sprout' ? 90 : 130) ? 3 : score >= (mode === 'sprout' ? 50 : 90) ? 2 : score > 0 ? 1 : 0;
+
+/* 숫자 자판 (암호, 저울에서 같이 씀) */
+function keypad(ctx, len, check, label) {
+  let code = '';
+  const box = document.createElement('div');
+  box.innerHTML = `<div class="row" id="slots" style="justify-content:center"></div><div class="msg info" id="kmsg" aria-live="polite"></div>
+    <div class="grid g5" style="margin-top:10px">${'1234567890'.split('').map(n => `<button class="key" data-k="${n}">${n}</button>`).join('')}</div>
+    <div class="grid" style="grid-template-columns:1fr 2fr;margin-top:10px"><button class="btn line" id="kdel">지우기</button><button class="btn main" id="kok">${label}</button></div>`;
+  ctx.el.appendChild(box);
+  const slots = box.querySelector('#slots'), msg = box.querySelector('#kmsg');
+  const draw = ok => { slots.innerHTML = Array.from({ length: len }, (_, i) => `<div class="slot ${ok ? 'ok' : code[i] ? 'fill' : i === code.length ? 'on' : ''}">${esc(code[i] || '')}</div>`).join(''); };
+  const say = (t, c) => { msg.textContent = t; msg.className = 'msg ' + c; };
+  draw();
+  box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (code.length < len) { code += b.dataset.k; say('', 'info'); draw(); } });
+  box.querySelector('#kdel').onclick = () => { code = code.slice(0, -1); draw(); };
+  box.querySelector('#kok').onclick = () => {
+    if (code.length < len) return say(`숫자 ${len}개를 모두 넣어 주세요`, 'bad');
+    const r = check(code);
+    if (r === true) { draw(true); say('정답이에요!', 'good'); box.querySelectorAll('button').forEach(b => b.disabled = true); }
+    else { say(r || '틀렸어요. 다시 생각해 볼까요?', 'bad'); code = ''; draw(); }
+  };
+  return { say };
+}
+
+/* 끝 버튼 */
+function doneButton(ctx, label, fn) {
+  const b = document.createElement('button'); b.className = 'btn mint'; b.textContent = label; b.onclick = fn; ctx.el.appendChild(b); b.focus(); return b;
+}
+
+const MOD = {};
+// 문제 고르기: 같은 섬은 주마다 다른 문제가 나오고, 목록을 한 바퀴 다 돌기 전에는 겹치지 않아요 (97은 목록 길이와 서로소일 때).
+const pick = (ctx, arr) => {
+  if (ctx.week == null) return arr[Math.floor(ctx.rng() * arr.length)];
+  let step = 97; const gcd = (a, b) => b ? gcd(b, a % b) : a; while (gcd(step, arr.length) !== 1) step++;
+  return arr[(ctx.week * step) % arr.length];
+};
+
+/* 월: 알파벳 벌집섬 */
+const HIVES = window.PZ_DATA?.hives || [
+  { c: 'A', o: 'PLSTER', golden: ['PLASTER', 'STAPLER', 'PSALTER'], w: 'PLATE ALERT SLATE STAPLE PETAL LATER TALE SALT PAST STAR PEARL LEAP PALE REAL RATE TEAR SEAL PLEAT PASTE TAPE PEAR LAST SALE TALL APPLE PART TRAP STEAL LEAST SPARE LATE TEAL SEAT EAST SLAP START STATE TREAT PLASTER STAPLER PSALTER SAT PAT RAT TAP LAP SAP EAT TEA SEA PAL ARE EAR ATE ART' },
+  { c: 'O', o: 'RSTHEN', golden: ['THRONES', 'HORNETS', 'SHORTEN'], w: 'HORSE SHORT STONE NOTE TONE NOSE HOSE ROSE SORE STORE SNORE HERO HORN THORN NORTH OTHER THOSE SHOE SHOT ONSET HONEST HORNET THRONE TORN SNOT HOST POST NEST ROOT SOON NOON TOOTH SOOTH THRONES HORNETS SHORTEN HOT NOT ONE TOE ROT SON TON NOR ORE HOE' }
+];
+MOD.hive = ctx => {
+  const P = pick(ctx, HIVES), set = new Set((P.c + P.o).split(''));
+  const minLen = ctx.mode === 'sprout' ? 3 : 4;
+  const words = [...new Set(P.w.split(' '))].filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => set.has(ch)));
+  let outer = P.o.split(''), cur = '', found = [], hints = 0;
+  ctx.el.innerHTML = `
+    <section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b id="cnt"></b><span style="color:var(--muted)">점수 <b id="sc" style="color:var(--ink)"></b></span></div>
+      <div class="bar" style="margin-top:8px"><div id="pg"></div></div><div class="row" id="chips" style="flex-wrap:wrap;margin-top:10px;min-height:26px"></div></section>
+    <div><div class="big" id="cur" aria-live="polite"></div><div class="msg info" id="msg" aria-live="polite">단어를 만들어 확인을 눌러요</div></div>
+    <div class="hive" id="hive"></div>
+    <div class="note">주황 칸 글자 ${P.c}를 꼭 넣어야 해요 · ${minLen}글자 이상</div>
+    <div class="grid g3"><button class="btn line" id="del">지우기</button><button class="btn line" id="shuf" aria-label="글자 섞기">${ICON.shuffle}</button><button class="btn main" id="ok">확인</button></div>
+    <button class="btn mint" id="end">오늘 도전 마치기</button>`;
+  const $ = s => ctx.el.querySelector(s);
+  const pos = [[88, 0], [156, 40], [156, 120], [88, 160], [20, 120], [20, 40]];
+  const say = (t, c) => { $('#msg').textContent = t; $('#msg').className = 'msg ' + c; };
+  const pts = () => found.reduce((n, w) => n + w.length * 10 + (P.golden.includes(w) ? 50 : 0), 0);
+  const draw = () => {
+    $('#hive').innerHTML = outer.map((l, i) => `<button class="hex" data-l="${l}" style="left:${pos[i][0]}px;top:${pos[i][1]}px">${l}</button>`).join('') + `<button class="hex c" data-l="${P.c}" style="left:88px;top:80px">${P.c}</button>`;
+    $('#hive').querySelectorAll('[data-l]').forEach(b => b.onclick = () => { if (cur.length < 12) { cur += b.dataset.l; drawCur(); } });
+    $('#cnt').textContent = `찾은 단어 ${found.length} / ${words.length}`;
+    $('#sc').textContent = Math.max(0, pts() - (ctx.mode === 'sprout' ? 0 : hints * 20));
+    $('#pg').style.width = Math.round(found.length / words.length * 100) + '%';
+    $('#chips').innerHTML = found.length ? found.map(w => `<span class="chip ${P.golden.includes(w) ? 'gold' : ''}">${w}</span>`).join('') : '<span class="note">아직 찾은 단어가 없어요</span>';
+    $('#end').disabled = !found.length;
+  };
+  const drawCur = () => { $('#cur').textContent = cur || ' '; };
+  $('#del').onclick = () => { cur = cur.slice(0, -1); drawCur(); };
+  $('#shuf').onclick = () => { outer = shuffle(outer); draw(); };
+  $('#ok').onclick = () => {
+    const w = cur;
+    if (w.length < minLen) return say(`${minLen}글자 이상이어야 해요`, 'bad');
+    if (!w.includes(P.c)) return say(`가운데 글자 ${P.c}가 빠졌어요`, 'bad');
+    if (found.includes(w)) { cur = ''; drawCur(); return say('이미 찾은 단어예요', 'bad'); }
+    if (!words.includes(w)) return say('단어 목록에 없어요', 'bad');
+    found.push(w); cur = '';
+    const g = P.golden.includes(w); if (g) S.golden++;
+    say(g ? `황금 단어! +${w.length * 10 + 50}점` : `좋아요! +${w.length * 10}점`, g ? 'gold' : 'good'); drawCur(); draw();
+  };
+  ctx.setHint(() => { const left = words.filter(w => !found.includes(w)); if (!left.length) return; hints++; const w = left[Math.floor(Math.random() * left.length)]; say(`힌트: ${w.slice(0, 2)}로 시작하는 ${w.length}글자 단어`, 'info'); draw(); });
+  $('#end').onclick = () => {
+    const lines = [[`찾은 단어 ${found.length}개`, found.filter(w => !P.golden.includes(w)).reduce((n, w) => n + w.length * 10, 0)]];
+    found.filter(w => P.golden.includes(w)).forEach(w => lines.push([`황금 단어 ${w}`, w.length * 10 + 50]));
+    if (hints && ctx.mode !== 'sprout') lines.push([`힌트 ${hints}번`, -hints * 20]);
+    const tb = ctx.timeBonus(); if (tb) lines.push(['시간 보너스', tb]);
+    ctx.done({ score: Math.max(0, lines.reduce((n, l) => n + l[1], 0)), lines, share: `단어 ${found.length}개` });
+  };
+  drawCur(); draw();
+};
+
+/* 화: 자모 공방섬 (한글 조합) */
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ', JONG = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+const split = w => [...w].flatMap(ch => { const c = ch.charCodeAt(0) - 0xAC00; if (c < 0 || c > 11171) return [ch]; const t = c % 28; return [CHO[Math.floor(c / 588)], JUNG[Math.floor(c % 588 / 28)]].concat(t ? [JONG[t]] : []); });
+const compose = seq => {
+  let out = '', i = 0; const isV = j => JUNG.includes(seq[j]), isC = j => j < seq.length && CHO.includes(seq[j]) || JONG.indexOf(seq[j]) > 0;
+  while (i < seq.length) {
+    if (CHO.includes(seq[i]) && i + 1 < seq.length && isV(i + 1)) {
+      const L = CHO.indexOf(seq[i]), V = JUNG.indexOf(seq[i + 1]); i += 2; let T = 0;
+      if (i < seq.length && isC(i) && !(i + 1 < seq.length && isV(i + 1)) && JONG.indexOf(seq[i]) > 0) { T = JONG.indexOf(seq[i]); i++; }
+      out += String.fromCharCode(0xAC00 + (L * 21 + V) * 28 + T);
+    } else { out += seq[i]; i++; }
+  }
+  return out;
+};
+const JAMO_WORDS = window.PZ_DATA?.jamo || [
+  { w: '사과', h: '빨갛고 동그란 과일' }, { w: '바나나', h: '노랗고 길쭉한 과일' }, { w: '고양이', h: '야옹 하고 우는 동물' }, { w: '무지개', h: '비 온 뒤 하늘에 뜨는 일곱 빛깔' },
+  { w: '비행기', h: '하늘을 나는 탈것' }, { w: '강아지', h: '멍멍 하고 짖는 동물' }, { w: '연필', h: '글씨를 쓰고 지우개로 지워요' }, { w: '토끼', h: '귀가 길고 깡충깡충 뛰어요' },
+  { w: '수박', h: '여름에 먹는 줄무늬 과일' }, { w: '눈사람', h: '겨울에 눈을 굴려 만들어요' }, { w: '도서관', h: '책을 빌리는 곳' }, { w: '해바라기', h: '해를 따라 고개를 돌리는 꽃' }
+];
+MOD.jamo = (ctx, mini) => {
+  const pool = ctx.mode === 'sprout' ? JAMO_WORDS.filter(x => x.w.length <= 2) : ctx.mode === 'forest' ? JAMO_WORDS.filter(x => x.w.length >= 3) : JAMO_WORDS;
+  const P = pick(ctx, pool), ans = split(P.w);
+  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? 1 : 3);
+  const tiles = shuffle(ans.concat(decoy).map((j, i) => ({ j, i })), ctx.rng);
+  let seq = [], wrong = 0, hints = 0;
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
+  host.innerHTML = `<section class="card"><div style="font-size:12px;color:var(--muted)">힌트</div><div class="jua" style="font-size:22px">${esc(P.h)}</div><div class="note" style="text-align:left">${P.w.length}글자 낱말 · 블록 ${ans.length}개를 써요</div></section>
+    <div class="row" id="out" style="justify-content:center"></div><div class="msg info" id="msg" aria-live="polite">블록을 순서대로 눌러 낱말을 만들어요</div>
+    <div class="grid" id="tiles" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+    <div class="grid g2"><button class="btn line" id="del">지우기</button><button class="btn main" id="ok">확인</button></div>`;
+  ctx.el.appendChild(host);
+  const $ = s => host.querySelector(s), say = (t, c) => { $('#msg').textContent = t; $('#msg').className = 'msg ' + c; };
+  const draw = () => {
+    const txt = compose(seq.map(k => tiles[k].j));
+    $('#out').innerHTML = [...P.w].map((_, i) => `<div class="slot ${txt[i] ? 'fill' : i === [...txt].length ? 'on' : ''}" style="width:64px">${esc(txt[i] || '')}</div>`).join('') + ([...txt].length > P.w.length ? `<div class="slot fill" style="width:auto;padding:0 8px;font-size:20px">${esc(txt.slice(P.w.length))}</div>` : '');
+    $('#tiles').innerHTML = tiles.map((t, k) => `<button class="tile" data-k="${k}" ${seq.includes(k) ? 'disabled' : ''}>${t.j}</button>`).join('');
+    $('#tiles').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { seq.push(+b.dataset.k); say('', 'info'); draw(); });
+  };
+  $('#del').onclick = () => { seq.pop(); draw(); };
+  $('#ok').onclick = () => {
+    const txt = compose(seq.map(k => tiles[k].j));
+    if (txt === P.w) { host.querySelectorAll('button').forEach(b => b.disabled = true); say(`정답! ${P.w}`, 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: P.w.length + '글자 낱말' })); }
+    else { wrong++; say(seq.length < ans.length ? '블록이 더 필요해요' : '아직 아니에요. 순서를 바꿔 볼까요?', 'bad'); }
+  };
+  ctx.setHint(() => { const txtOk = ans.findIndex((j, i) => tiles[seq[i]]?.j !== j); const need = txtOk < 0 ? ans.length : txtOk; seq = seq.slice(0, need); const k = tiles.findIndex((t, kk) => t.j === ans[need] && !seq.includes(kk)); if (k >= 0) { seq.push(k); hints++; say('다음 블록을 넣어 줬어요', 'info'); draw(); } });
+  draw();
+};
+
+/* 수: 도형 암호섬 */
+const SHAPES = { 3: { n: '삼각형', fill: '#7FC8D0' }, 4: { n: '사각형', fill: '#F2A23A' }, 5: { n: '오각형', fill: '#F2A23A' }, 6: { n: '육각형', fill: '#3DBFA0' } };
+const poly = (k, r = 28, cx = 32, cy = 34) => Array.from({ length: k }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / k + (k === 4 ? Math.PI / 4 : 0); return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
+MOD.cipher = (ctx, mini) => {
+  const plus = ctx.mode === 'sprout', n = ctx.mode === 'forest' && !mini ? 4 : 3;
+  const rows = Array.from({ length: n }, () => { const k = 3 + Math.floor(ctx.rng() * 4), d = 1 + Math.floor(ctx.rng() * 9); return { k, d, v: plus ? k + d : k * d }; });
+  const code = rows.map(r => r.d).join('');
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
+  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">자물쇠 규칙</div><div class="jua" style="font-size:20px">꼭짓점 수 ${plus ? '+' : '×'} 안쪽 숫자</div><div style="font-size:13px">물음표 숫자를 위에서부터 읽으면 암호!</div></section>
+    <section class="card" style="padding:4px 16px">${rows.map((r, i) => `<div class="row" style="align-items:center;gap:12px;min-height:72px;${i ? 'border-top:1px solid var(--sand)' : ''}"><b style="width:18px;color:var(--teal)">${i + 1}</b>
+      <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="${SHAPES[r.k].n}"><polygon points="${poly(r.k)}" fill="${SHAPES[r.k].fill}" stroke="#12363D" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Jua" font-size="22" fill="#12363D" class="q">?</text></svg>
+      <span aria-hidden="true">→</span><span class="jua" style="font-size:34px;margin-left:auto">${r.v}</span></div>`).join('')}</section>`;
+  ctx.el.appendChild(host);
+  let wrong = 0, hints = 0;
+  const kp = keypad(ctx, n, c => {
+    if (c === code) { host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
+    wrong++; return '틀렸어요. 꼭짓점 수를 다시 세어 볼까요?';
+  }, '자물쇠 열기');
+  ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } });
+};
+
+/* 목: 숫자 저울섬 */
+const FRUIT = {
+  apple: { n: '사과', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8" fill="#E2553C"/><path d="M12 6c0-2 1-3 3-4" stroke="#12363D" stroke-width="1.5" fill="none"/><ellipse cx="15" cy="5" rx="3" ry="1.6" fill="#3DBFA0"/></svg>' },
+  banana: { n: '바나나', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c2 8 10 12 17 8-1 4-7 6-12 3S3 12 4 8z" fill="#F2C53A" stroke="#12363D" stroke-width="1"/></svg>' },
+  melon: { n: '수박', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20a10 10 0 0 1-20 0z" fill="#2E9E6A"/><path d="M4 10h16a8 8 0 0 1-16 0z" fill="#F0705A"/></svg>' }
+};
+const side = items => items.map(([f, c]) => `<span class="row" style="gap:2px;align-items:center">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
+MOD.scale = (ctx, mini) => {
+  const a = 2 + Math.floor(ctx.rng() * 5), k = 2 + Math.floor(ctx.rng() * 2), b = k * a;
+  let eqs, q, ans;
+  if (ctx.mode === 'sprout') { eqs = [[side([['apple', 2]]), 2 * a]]; q = '사과 1개'; ans = a; }
+  else if (ctx.mode === 'forest' && !mini) { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b], [side([['melon', 1]]), side([['banana', 2]])]]; q = '수박 1개'; ans = 2 * b; }
+  else { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b]]; q = '사과 1개'; ans = a; }
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">저울이 평평해요</div><div class="jua" style="font-size:20px">${q}는 몇 kg일까요?</div></section>
+    ${eqs.map(([l, r]) => `<div class="eq">${l}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${typeof r === 'number' ? `<span>${r}kg</span>` : r}</div>`).join('')}`;
+  ctx.el.appendChild(host);
+  let wrong = 0, hints = 0;
+  const kp = keypad(ctx, String(ans).length, c => {
+    if (+c === ans) { const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `${q} = ?kg` })); return true; }
+    wrong++; return '저울이 기울었어요. 식을 다시 볼까요?';
+  }, '무게 확인');
+  kp.say(`${String(ans).length}자리 숫자예요`, 'info');
+  ctx.setHint(() => { hints++; kp.say(ctx.mode === 'forest' ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
+};
+
+/* 금: 초성 탐정섬 */
+const CHOSUNG = window.PZ_DATA?.chosung || [
+  { c: 'ㅅㄱ', a: '사과', cl: ['과일이에요', '빨간색이 많아요', '뉴턴의 머리 위로 떨어졌대요'] },
+  { c: 'ㄱㄹ', a: '기린', cl: ['동물원에 살아요', '목이 아주 길어요', '노란 몸에 갈색 무늬'] },
+  { c: 'ㅎㄱ', a: '학교', cl: ['아침마다 가는 곳', '선생님과 친구가 있어요', '종이 울리면 쉬는 시간'] },
+  { c: 'ㅈㄷㅊ', a: '자동차', cl: ['바퀴가 네 개', '도로를 달려요', '주유소에 들러요'] },
+  { c: 'ㅁㅈㄱ', a: '무지개', cl: ['하늘에 떠요', '비가 그친 뒤에 보여요', '일곱 빛깔'] },
+  { c: 'ㄴㅁ', a: '나무', cl: ['숲에 많아요', '가을에 잎이 물들어요', '나이테가 있어요'] },
+  { c: 'ㅇㅅ', a: '우산', cl: ['비 오는 날 필요해요', '펼치고 접어요', '손잡이가 있어요'] },
+  { c: 'ㄷㄹㅈ', a: '도라지', cl: ['산에서 자라는 풀', '보라색 꽃이 피어요', '"심심산천에" 민요에 나와요'] },
+  { c: 'ㅍㄷ', a: '판다', cl: ['검은색과 흰색 동물', '대나무를 좋아해요', '중국에서 왔어요'] },
+  { c: 'ㅂㅎㄱ', a: '비행기', cl: ['공항에서 타요', '날개가 있어요', '하늘 위 구름을 지나요'] }
+];
+MOD.chosung = (ctx, mini) => {
+  const P = pick(ctx, CHOSUNG);
+  let shown = ctx.mode === 'sprout' ? 2 : 1, wrong = 0, hints = 0;
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
+  host.innerHTML = `<div class="jua" style="font-size:56px;text-align:center;letter-spacing:8px;color:var(--teal)">${P.c}</div>
+    <section class="card list" id="clues"></section><button class="btn line" id="more">단서 더 보기 (−20점)</button>
+    <form id="f" class="grid" style="grid-template-columns:2fr 1fr"><label class="note" for="ans" style="grid-column:1/-1;text-align:left">범인 낱말을 입력해요</label><input id="ans" class="field" autocomplete="off" lang="ko"><button class="btn main">확인</button></form>
+    <div class="msg info" id="msg" aria-live="polite"></div>`;
+  ctx.el.appendChild(host);
+  const $ = s => host.querySelector(s), say = (t, c) => { $('#msg').textContent = t; $('#msg').className = 'msg ' + c; };
+  const draw = () => { $('#clues').innerHTML = P.cl.slice(0, shown).map((t, i) => `<div><span class="dot" style="background:var(--mintbg);color:var(--teal)">단서${i + 1}</span><span>${esc(t)}</span></div>`).join(''); $('#more').disabled = shown >= P.cl.length; };
+  $('#more').onclick = () => { if (shown < P.cl.length) { shown++; hints++; draw(); } };
+  $('#f').onsubmit = e => {
+    e.preventDefault(); const v = $('#ans').value.replace(/\s/g, '');
+    if (!v) return say('낱말을 입력해 주세요', 'bad');
+    if (v === P.a) { host.querySelectorAll('button,input').forEach(b => b.disabled = true); say(`정답! ${P.a}`, 'good'); const r = scoreOf(ctx, wrong, Math.max(0, hints)); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `단서 ${shown}개` })); }
+    else { wrong++; say('범인이 아니에요. 단서를 다시 봐요', 'bad'); }
+  };
+  ctx.setHint(() => { hints++; say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); });
+  draw();
+};
+
+/* 토: 이모지 번역섬 */
+const EMOJI = window.PZ_DATA?.emoji || [
+  { e: '🐋 + 🦐 + 💥', a: '고래 싸움에 새우 등 터진다', o: ['고래가 새우를 잡아먹는다', '바다에는 새우가 많다', '작은 고추가 맵다'] },
+  { e: '🐒 + 🌳 + ⬇️', a: '원숭이도 나무에서 떨어진다', o: ['원숭이는 바나나를 좋아한다', '나무를 보고 숲을 못 본다', '오르지 못할 나무는 쳐다보지도 마라'] },
+  { e: '☀️🗣️🐦 + 🌙🗣️🐭', a: '낮말은 새가 듣고 밤말은 쥐가 듣는다', o: ['새는 낮에 울고 쥐는 밤에 운다', '말 한마디로 천 냥 빚을 갚는다', '고양이 목에 방울 달기'] },
+  { e: '🧈 + 🪰', a: 'BUTTERFLY (나비)', o: ['BUTTERCUP (컵케이크)', 'FIREFLY (반딧불이)', 'DRAGONFLY (잠자리)'] },
+  { e: '⭐ + 🐟', a: 'STARFISH (불가사리)', o: ['GOLDFISH (금붕어)', 'SUNFISH (개복치)', 'SHOOTING STAR (별똥별)'] },
+  { e: '🌧️ + 🏹', a: 'RAINBOW (무지개)', o: ['RAINCOAT (비옷)', 'ARROW (화살)', 'BOWL (그릇)'] },
+  { e: '🔥 + 🪰', a: 'FIREFLY (반딧불이)', o: ['FIREWORK (불꽃놀이)', 'BUTTERFLY (나비)', 'FIREMAN (소방관)'] },
+  { e: '🐴 + 👟', a: 'HORSESHOE (말발굽 편자)', o: ['SNEAKER (운동화)', 'HORSERACE (경마)', 'SEAHORSE (해마)'] },
+  { e: '🍚 + 🥄 + 🔟', a: '십시일반', o: ['밥이 보약', '금강산도 식후경', '누워서 떡 먹기'] },
+  { e: '🐸 + 🥚 + 🤔', a: '개구리 올챙이 적 생각 못 한다', o: ['우물 안 개구리', '개구리가 알을 낳는다', '닭이 먼저냐 달걀이 먼저냐'] }
+];
+MOD.emoji = (ctx, mini) => {
+  const P = pick(ctx, EMOJI);
+  let opts = shuffle([P.a].concat(ctx.mode === 'sprout' ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  host.innerHTML = `<section class="card" style="text-align:center;padding:24px 12px"><div style="font-size:44px;line-height:1.3" role="img" aria-label="이모지 문제">${P.e}</div></section>
+    <div class="note">무슨 뜻일까요? 하나를 골라요</div><div id="opts" class="grid"></div><div class="msg info" id="msg" aria-live="polite"></div>`;
+  ctx.el.appendChild(host);
+  const $ = s => host.querySelector(s), say = (t, c) => { $('#msg').textContent = t; $('#msg').className = 'msg ' + c; };
+  let solved = false;
+  const draw = () => {
+    $('#opts').innerHTML = opts.map((o, i) => `<button class="opt ${off.has(o) ? 'no' : ''} ${solved && o === P.a ? 'yes' : ''}" data-i="${i}" ${off.has(o) || solved ? 'disabled' : ''}>${esc(o)}</button>`).join('');
+    $('#opts').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      const o = opts[+b.dataset.i];
+      if (o === P.a) { solved = true; draw(); say('정답이에요!', 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: '이모지 해독' })); }
+      else { wrong++; off.add(o); draw(); say('아쉬워요. 다시 골라 봐요', 'bad'); }
+    });
+  };
+  ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (w && !solved) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } });
+  draw();
+};
+
+/* 일: 보물 지도섬 (미니 퍼즐 5칸) */
+function treasure(ctx) {
+  const steps = ['jamo', 'cipher', 'scale', 'chosung', 'emoji'];
+  const names = ['자모', '암호', '저울', '초성', '이모지'];
+  let i = 0, total = 0, perfect = 0;
+  const stage = ctx.el;
+  const run = () => {
+    stage.innerHTML = `<section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b>보물 지도 ${i + 1} / 5칸</b><span style="color:var(--muted)">${names[i]} 칸</span></div>
+      <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px">${names.map((n, k) => `<div style="height:10px;border-radius:999px;background:${k < i ? 'var(--mint)' : k === i ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div></section>`;
+    const sub = { ...ctx, week: null, el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; if (res.score >= 130) perfect++; i++; if (i < steps.length) run(); else fin(); } };
+    MOD[steps[i]](sub, true);
+  };
+  const fin = () => {
+    const avg = Math.round(total / steps.length), tb = ctx.timeBonus();
+    const lines = [['5칸 평균 점수', avg]]; if (tb) lines.push(['시간 보너스', tb]);
+    ctx.done({ score: avg + tb, lines, share: `한 번에 맞힌 칸 ${perfect}개`, treasure: true });
+  };
+  run();
+}
+
+/* 결과와 보상 지급 */
+function finish(idx, real, res) {
+  view = 'result';
+  const stars = starsOf(res.score, S.mode), t = today(), isl = ISLANDS[idx];
+  let coins = 0, notes = [];
+  if (real) {
+    coins = 10 + stars * 5;
+    const y = addDays(t, -1), y2 = addDays(t, -2);
+    if (S.lastDone === y) S.streak++;
+    else if (S.lastDone === y2 && S.shields > 0) { S.shields--; S.streak++; notes.push('방파제 1개로 연속 기록을 지켰어요'); }
+    else S.streak = 1;
+    S.lastDone = t; S.best = Math.max(S.best, S.streak);
+    S.stars += stars; S.isle[idx] += stars; S.plays++;
+    S.log[t] = { i: idx, stars, score: res.score };
+    for (const [d, c, extra] of [[3, 30], [7, 100, 'shield'], [30, 0, 'title'], [100, 0, 'frame']]) {
+      if (S.streak >= d && !S.claimed[d]) { S.claimed[d] = true; coins += c; if (extra === 'shield') S.shields = Math.min(2, S.shields + 1); notes.push(`${d}일 연속 달성! ${c ? `코인 ${c}` : ''}${extra === 'shield' ? ' + 방파제' : extra === 'title' ? '칭호 퍼즐 탐험가' : extra === 'frame' ? '금색 테두리' : ''}`); }
+    }
+    if (res.treasure) { coins += 50; notes.push('보물 상자를 열었어요! 코인 50'); }
+    S.coins += coins; save();
+  }
+  const share = `퍼즐라고 ${isl.name}\n${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${res.score}점 · ${res.share || ''}\n연속 ${S.streak}일`;
+  app.innerHTML = `
+  <div class="pad" style="text-align:center;padding-top:32px"><div style="font-size:14px;color:var(--muted)">${isl.day}요일 ${isl.name} ${real ? '완료' : '연습 완료'}</div>
+    <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
+    <div class="row" style="justify-content:center;margin-top:12px" role="img" aria-label="별 3개 중 ${stars}개">${[0, 1, 2].map(k => ICON.star(k === 1 ? 64 : 52, k < stars)).join('')}</div>
+    <div class="jua" style="font-size:52px;line-height:1.1;color:var(--teal)">${res.score}점</div></div>
+  <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
+    <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
+    ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
+      <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">내일 오면 ${S.streak + 1}일</div></div></section>`
+      : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
+    ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
+    <section class="card"><div style="font-size:12px;color:var(--muted)">가족에게 보낼 결과 (정답은 숨겨져요)</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
+    <div class="grid g2"><button class="btn line" id="copy">결과 복사</button><button class="btn main" data-go="home">홈으로</button></div>
+    <button class="btn line" data-go="rewards" style="margin-bottom:24px">보상함 보기</button></div>`;
+  app.querySelector('#copy').onclick = async e => { try { await navigator.clipboard.writeText(share); e.target.textContent = '복사했어요'; } catch (err) { e.target.textContent = '복사가 막혔어요'; } };
+  bindNav();
+  window.scrollTo(0, 0);
+}
+
+/* 보상함 */
+let resetArm = false;
+function renderRewards() {
+  const tabs = [['streak', '연속 출석'], ['badge', '배지'], ['shop', '상점']];
+  const miles = [[3, '코인 30'], [7, '코인 100 + 방파제'], [30, '칭호 퍼즐 탐험가'], [100, '금색 캐릭터 테두리']];
+  const badges = ISLANDS.map((x, i) => [x.short === '보물' ? '보물 사냥꾼' : `${x.short} 장인`, `${x.name} 별`, S.isle[i], 30])
+    .concat([['황금 손', '황금 단어', S.golden, 10], ['첫 걸음', '퍼즐 완료', S.plays, 1]]);
+  const shop = [['hint', '힌트 1개', '막힐 때 쓰는 힌트', 30, '#F2A23A'], ['shield', '방파제', `하루 쉬어도 연속 기록 유지 (보유 ${S.shields}/2)`, 80, '#3DBFA0'], ['hat', '캐릭터 모자', S.hat ? '이미 가지고 있어요' : '내 캐릭터 꾸미기', 120, '#E8891C']];
+  let body = '';
+  if (tab === 'streak') body = `<section class="hero" style="border-radius:20px"><div class="row" style="align-items:center;gap:10px">${ICON.flame.replace(/16/g, '36')}<div><div class="jua" style="font-size:26px">${S.streak}일 연속 도전 중</div><div style="font-size:13px">방파제 ${S.shields}개 · 최고 기록 ${S.best}일</div></div></div></section>
+    <section class="card list" style="padding:2px 16px">${miles.map(([d, p]) => { const got = S.claimed[d]; return `<div><span class="dot" style="${got ? 'background:var(--mint)' : 'background:#fff;border:3px solid var(--orange2)'}">${got ? '완료' : `${Math.max(0, d - S.streak)}일`}</span><div style="flex:1"><b>${d}일</b><div style="font-size:13px;color:var(--muted)">${p}</div></div><small style="font-weight:700;color:${got ? 'var(--good)' : 'var(--gold)'}">${got ? '받음' : `${Math.max(0, d - S.streak)}일 남음`}</small></div>`; }).join('')}</section>`;
+  if (tab === 'badge') body = `<div class="grid g3">${badges.map(([n, how, v, goal]) => { const on = v >= goal; return `<div class="badge ${on ? '' : 'off'}"><svg width="48" height="48" viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,2 39,12 39,32 22,42 5,32 5,12" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#12363D" stroke-width="1.5"/></svg><div>${esc(n)}</div><small>${how} ${Math.min(v, goal)}/${goal}</small></div>`; }).join('')}</div>`;
+  if (tab === 'shop') body = `<div style="display:flex;flex-direction:column;gap:10px">${shop.map(([id, n, d, p, c]) => `<div class="card row" style="align-items:center;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:${c};flex:none"></span><div style="flex:1"><b>${n}</b><div style="font-size:12px;color:var(--muted)">${d}</div></div><button class="btn main" data-buy="${id}" data-p="${p}" style="min-height:44px;font-size:13px" ${(id === 'hat' && S.hat) || (id === 'shield' && S.shields >= 2) || S.coins < p ? 'disabled' : ''}>코인 ${p}</button></div>`).join('')}
+    ${Ads.canShow() ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn line" data-ad="hint" style="min-height:44px;font-size:13px">광고 보고 힌트 1개</button><button class="btn line" data-ad="shield" style="min-height:44px;font-size:13px" ${S.shields >= 2 ? 'disabled' : ''}>광고 보고 방파제</button></div>` : ''}
+    <p class="note">코인은 퍼즐로만 모을 수 있어요. 결제로 점수나 순위를 살 수 없어요.</p>
+    <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
+  app.innerHTML = `<div class="top"><h1 style="margin:0;font-size:28px">보상함</h1><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
+    <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${body}
+    <button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button></div>
+    ${tabsNav('rewards')}`;
+  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
+  app.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
+    const p = +b.dataset.p, id = b.dataset.buy; if (S.coins < p) return;
+    S.coins -= p; if (id === 'hint') S.hints++; if (id === 'shield') S.shields++; if (id === 'hat') S.hat = true;
+    save(); toast(id === 'hint' ? `힌트를 샀어요. 보유 ${S.hints}개` : id === 'shield' ? '방파제를 샀어요' : '모자를 샀어요'); renderRewards();
+  });
+  app.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => {
+    const kind = b.dataset.ad;
+    Ads.showRewarded(kind, () => { if (kind === 'hint') S.hints++; else if (S.shields < 2) S.shields++; save(); toast(kind === 'hint' ? '힌트 1개를 받았어요' : '방파제를 받았어요'); renderRewards(); });
+  });
+  app.querySelector('#reset').onclick = () => { if (resetArm) { S = Object.assign(fresh(), { age: S.age }); save(); resetArm = false; toast('기록을 지웠어요'); } else resetArm = true; renderRewards(); };
+  bindNav();
+}
+
+/* 처음 켤 때: 연령 확인 */
+function renderAgeGate() {
+  clearInterval(timer); view = 'age';
+  const y = new Date().getFullYear();
+  const years = Array.from({ length: 100 }, (_, i) => y - i);
+  app.innerHTML = `<div class="pad" style="display:flex;flex-direction:column;gap:16px;padding-top:40px;min-height:100vh">
+    <img src="logo.png" alt="퍼즐라고" style="width:180px;margin:0 auto">
+    <section class="card" style="display:flex;flex-direction:column;gap:12px">
+      <h1 class="jua" style="margin:0;font-size:24px;text-align:center">반가워요!</h1>
+      <p style="margin:0;text-align:center;font-size:15px">알맞은 퍼즐을 보여 드리려고 해요.<br>태어난 해를 골라 주세요.</p>
+      <label class="note" for="birthYear" style="font-size:13px">태어난 해</label>
+      <select id="birthYear" class="field" style="font-size:20px"><option value="">선택해 주세요</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
+      <button class="btn main" id="ageOk" disabled>시작하기</button>
+      <button class="btn" id="ageSkip" style="color:var(--muted);font-size:14px;font-weight:500;min-height:44px">말하고 싶지 않아요</button>
+    </section>
+    <p class="note">태어난 해는 저장하지 않아요. 이 기기 안에서만 연령대를 기억해요.</p></div>`;
+  const sel = app.querySelector('#birthYear'), ok = app.querySelector('#ageOk');
+  sel.onchange = () => { ok.disabled = !sel.value; };
+  const done = band => {
+    const first = !S.age;
+    S.age = { band, at: today() };
+    if (first && band === 'child' && !S.plays) S.mode = 'sprout';
+    save(); go('home');
+  };
+  ok.onclick = () => { if (sel.value) done(ageBandOf(+sel.value)); };
+  app.querySelector('#ageSkip').onclick = () => done('child');
+}
+
+/* 랭킹 (가족 데이터는 예시) */
+function renderRanking() {
+  rankTab = rankTab || S.mode;
+  const t = today(), monday = addDays(t, -weekIdx(t));
+  let mine = 0; for (let i = 0; i < 7; i++) mine += S.log[addDays(monday, i)]?.stars || 0;
+  const sample = { sprout: [['지우', 9], ['하린', 7], ['도윤', 4]], tree: [['엄마', 8], ['아빠', 6], ['할머니', 3]], forest: [['아빠', 7], ['삼촌', 5], ['엄마', 2]] }[rankTab];
+  const list = sample.concat(rankTab === S.mode ? [['나', mine]] : []).sort((x, y) => y[1] - x[1]);
+  const donePeople = list.length;
+  app.innerHTML = `<div class="top" style="display:block"><h1 style="margin:0;font-size:28px">우리 가족 랭킹</h1><div style="font-size:13px;color:var(--muted)">이번 주 별 순위 · 월요일에 새로 시작해요</div></div>
+  <div class="pad" style="display:flex;flex-direction:column;gap:14px">
+    <div class="seg" role="tablist">${MODES.map(m => `<button role="tab" aria-selected="${rankTab === m.id}" data-r="${m.id}">${m.name}</button>`).join('')}</div>
+    <section class="card list" style="padding:2px 16px">${list.map(([n, s], i) => `<div style="${n === '나' ? 'background:#FFF4E2;margin:0 -16px;padding:12px 16px' : ''}"><b style="width:20px;color:${i === 0 ? 'var(--gold)' : 'var(--muted)'}">${i + 1}</b><span class="dot" style="background:${['#F2A23A', '#7FC8D0', '#3DBFA0', '#F3E4C6'][i] || '#F3E4C6'};font-family:Jua;font-size:16px">${esc(n[0])}</span><b style="flex:1">${esc(n)}</b><span>별 ${s}</span></div>`).join('')}</section>
+    <p class="note" style="margin:-6px 0 0">가족 기록은 예시예요. 실제 친구 연결은 앱 버전에서 만들어요.</p>
+    <section class="card" style="background:var(--mintbg)"><div class="row" style="justify-content:space-between;font-weight:700;font-size:14px"><span>함께 목표: 모두 주 5일 완료</span><span style="color:var(--teal)">${Object.keys(S.log).filter(d => d >= monday).length} / 5일</span></div>
+      <div class="bar" style="background:#fff;margin-top:8px"><div style="width:${Math.min(100, Object.keys(S.log).filter(d => d >= monday).length * 20)}%"></div></div><div style="font-size:12px;margin-top:6px">성공하면 가족 모두 코인 50을 받아요 (${donePeople}명)</div></section>
+    <button class="btn line" id="invite" style="border-style:dashed;margin-bottom:16px">친구 코드 복사 · PZL-7K2Q</button></div>
+  ${tabsNav('ranking')}`;
+  app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rankTab = b.dataset.r; renderRanking(); });
+  app.querySelector('#invite').onclick = async e => { try { await navigator.clipboard.writeText('퍼즐라고 친구 코드 PZL-7K2Q'); toast('친구 코드를 복사했어요'); } catch (err) { toast('복사가 막혔어요. 코드: PZL-7K2Q'); } };
+  bindNav();
+}
+
+if (S.age) renderHome(); else renderAgeGate();
+}

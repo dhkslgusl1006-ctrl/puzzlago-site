@@ -1,0 +1,11 @@
+{
+  "name": "퍼즐라고",
+  "short_name": "퍼즐라고",
+  "description": "매일 하나씩 푸는 단어·숫자 퍼즐 게임",
+  "lang": "ko",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FCEFD8",
+  "theme_color": "#0F5F6B",
+  "icons": [{ "src": "icon.png", "sizes": "192x192", "type": "image/png" }]
+}
