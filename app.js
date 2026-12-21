@@ -50,10 +50,18 @@ const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox=
 const plusOk = () => S.age && S.age.band !== 'child';
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 다시 풀기, 가족 6명, 광고 없음') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '가족' }, { id: 'forest', name: '숲', who: '두뇌 트레이닝' }];
+/* 난이도 단계
+   - 섬마다 푼 횟수(연습 포함)가 곧 단계예요. 1단계는 가장 쉬운 문제로 시작해요.
+   - RAMP번 풀면 그 모드에서 가장 어려운 구간에 닿아요. 숲 모드는 중간부터, 새싹 모드는 중간까지만 올라가요.
+   - 단계는 기기에 저장하고, 계정 기록(log)에 남은 그 섬 완료 횟수보다 낮아지지 않아요. */
+const RAMP = 20;
+const MODE_SPAN = { sprout: [0, 0.6], tree: [0, 1], forest: [0.35, 1] };
+const levelOf = idx => Math.max(S.lv?.[idx] || 0, Object.values(S.log || {}).filter(x => x && x.i === idx).length);
+const tOf = (level, mode) => { const [lo, hi] = MODE_SPAN[mode] || MODE_SPAN.tree; return lo + (hi - lo) * Math.min(1, level / RAMP); };
 
 /* 저장 */
 const KEY = 'puzzlago.v1';
-const fresh = () => ({ mode: 'tree', coins: 100, stars: 0, streak: 0, best: 0, lastDone: null, shields: 0, hints: 0, hat: false, golden: 0, plays: 0, isle: [0, 0, 0, 0, 0, 0, 0], claimed: {}, log: {} });
+const fresh = () => ({ mode: 'tree', coins: 100, stars: 0, streak: 0, best: 0, lastDone: null, shields: 0, hints: 0, hat: false, golden: 0, plays: 0, isle: [0, 0, 0, 0, 0, 0, 0], lv: [0, 0, 0, 0, 0, 0, 0], claimed: {}, log: {} });
 let S = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
@@ -199,12 +207,12 @@ function startPlay(idx) {
   clearInterval(timer);
   view = 'play';
   const t = today(), real = idx === weekIdx(t) && !S.log[t];
-  const isl = ISLANDS[idx], mode = S.mode, seed = dayNum(t) * 7 + idx;
+  const isl = ISLANDS[idx], mode = S.mode, seed = dayNum(t) * 7 + idx, level = levelOf(idx);
   const limit = mode === 'forest' ? (isl.id === 'treasure' ? 300 : 180) : 0;
   let left = limit;
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
-    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드${real ? '' : ' · 연습'}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드 · ${level + 1}단계${real ? '' : ' · 연습'}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
     <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
@@ -216,7 +224,7 @@ function startPlay(idx) {
   }
   app.querySelector('#back').onclick = () => go('home');
   const ctx = {
-    mode, rng: rngOf(seed), seed, week: Math.floor(dayNum(t) / 7), mini: false,
+    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false,
     el: app.querySelector('#stage'),
     useHint() {
       if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
@@ -274,12 +282,18 @@ function doneButton(ctx, label, fn) {
 }
 
 const MOD = {};
-// 문제 고르기: 같은 섬은 주마다 다른 문제가 나오고, 목록을 한 바퀴 다 돌기 전에는 겹치지 않아요 (97은 목록 길이와 서로소일 때).
-const pick = (ctx, arr) => {
-  if (ctx.week == null) return arr[Math.floor(ctx.rng() * arr.length)];
-  let step = 97; const gcd = (a, b) => b ? gcd(b, a % b) : a; while (gcd(step, arr.length) !== 1) step++;
-  return arr[(ctx.week * step) % arr.length];
+// 문제 고르기: 목록을 쉬운 순서로 줄 세운 뒤, 단계(ctx.t)에 맞는 구간에서 골라요.
+// 정식 퍼즐은 단계마다 구간 안 자리가 달라져 같은 문제가 잘 겹치지 않고, 보물 지도 미니 칸은 그 구간에서 무작위로 골라요.
+const pick = (ctx, arr, diff) => {
+  const sorted = arr.map((x, i) => [diff ? diff(x) : 0, i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(z => z[2]);
+  const n = sorted.length, W = Math.max(1, Math.round(n / 10));
+  const base = Math.round((ctx.t || 0) * (n - W));
+  const off = ctx.mini ? Math.floor(ctx.rng() * W) : (ctx.level || 0) * 7 % W;
+  return sorted[Math.min(n - 1, base + off)];
 };
+// 단계(0~1)에 따라 a에서 b까지 커지는 정수
+const lerpI = (t, a, b) => Math.round(a + (b - a) * Math.min(1, Math.max(0, t)));
+const jamoCost = w => split(w).reduce((n, j) => n + 1 + ('ㄲㄸㅃㅆㅉㅘㅙㅚㅝㅞㅟㅢㅒㅖㅑㅕㅛㅠ'.includes(j) ? 1 : 0), 0) + [...w].filter(ch => (ch.charCodeAt(0) - 0xAC00) % 28 > 0).length;
 
 /* 월: 알파벳 벌집섬 */
 const HIVES = window.PZ_DATA?.hives || [
@@ -287,8 +301,9 @@ const HIVES = window.PZ_DATA?.hives || [
   { c: 'O', o: 'RSTHEN', golden: ['THRONES', 'HORNETS', 'SHORTEN'], w: 'HORSE SHORT STONE NOTE TONE NOSE HOSE ROSE SORE STORE SNORE HERO HORN THORN NORTH OTHER THOSE SHOE SHOT ONSET HONEST HORNET THRONE TORN SNOT HOST POST NEST ROOT SOON NOON TOOTH SOOTH THRONES HORNETS SHORTEN HOT NOT ONE TOE ROT SON TON NOR ORE HOE' }
 ];
 MOD.hive = ctx => {
-  const P = pick(ctx, HIVES), set = new Set((P.c + P.o).split(''));
   const minLen = ctx.mode === 'sprout' ? 3 : 4;
+  const fits = P => { const st = new Set(P.c + P.o); return P.w.split(' ').filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => st.has(ch))).length; };
+  const P = pick(ctx, HIVES, P => -fits(P)), set = new Set((P.c + P.o).split(''));
   const words = [...new Set(P.w.split(' '))].filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => set.has(ch)));
   let outer = P.o.split(''), cur = '', found = [], hints = 0;
   ctx.el.innerHTML = `
@@ -357,8 +372,8 @@ const JAMO_WORDS = window.PZ_DATA?.jamo || [
 ];
 MOD.jamo = (ctx, mini) => {
   const pool = ctx.mode === 'sprout' ? JAMO_WORDS.filter(x => x.w.length <= 2) : ctx.mode === 'forest' ? JAMO_WORDS.filter(x => x.w.length >= 3) : JAMO_WORDS;
-  const P = pick(ctx, pool), ans = split(P.w);
-  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? 1 : 3);
+  const P = pick(ctx, pool, x => jamoCost(x.w)), ans = split(P.w);
+  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 1, 3));
   const tiles = shuffle(ans.concat(decoy).map((j, i) => ({ j, i })), ctx.rng);
   let seq = [], wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
@@ -388,8 +403,11 @@ MOD.jamo = (ctx, mini) => {
 const SHAPES = { 3: { n: '삼각형', fill: '#7FC8D0' }, 4: { n: '사각형', fill: '#F2A23A' }, 5: { n: '오각형', fill: '#F2A23A' }, 6: { n: '육각형', fill: '#3DBFA0' } };
 const poly = (k, r = 28, cx = 32, cy = 34) => Array.from({ length: k }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / k + (k === 4 ? Math.PI / 4 : 0); return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
 MOD.cipher = (ctx, mini) => {
-  const plus = ctx.mode === 'sprout', n = ctx.mode === 'forest' && !mini ? 4 : 3;
-  const rows = Array.from({ length: n }, () => { const k = 3 + Math.floor(ctx.rng() * 4), d = 1 + Math.floor(ctx.rng() * 9); return { k, d, v: plus ? k + d : k * d }; });
+  // 쉬운 단계: 덧셈, 두 자리, 삼각형·사각형, 작은 숫자 → 어려운 단계: 곱셈, 네 자리(숲), 육각형까지, 1~9
+  const t = ctx.t || 0, plus = ctx.mode === 'sprout' || t < 0.3;
+  const n = Math.min(mini ? 3 : 4, ctx.mode === 'forest' ? lerpI(t, 2, 4) : lerpI(t, 2, 3));
+  const kMax = lerpI(t, 4, 6), dMax = lerpI(t, 3, 9);
+  const rows = Array.from({ length: n }, () => { const k = 3 + Math.floor(ctx.rng() * (kMax - 2)), d = 1 + Math.floor(ctx.rng() * dMax); return { k, d, v: plus ? k + d : k * d }; });
   const code = rows.map(r => r.d).join('');
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">자물쇠 규칙</div><div class="jua" style="font-size:20px">꼭짓점 수 ${plus ? '+' : '×'} 안쪽 숫자</div><div style="font-size:13px">물음표 숫자를 위에서부터 읽으면 암호!</div></section>
@@ -413,10 +431,12 @@ const FRUIT = {
 };
 const side = items => items.map(([f, c]) => `<span class="row" style="gap:2px;align-items:center">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
 MOD.scale = (ctx, mini) => {
-  const a = 2 + Math.floor(ctx.rng() * 5), k = 2 + Math.floor(ctx.rng() * 2), b = k * a;
+  // 쉬운 단계: 식 하나, 가벼운 과일 → 어려운 단계: 식 둘(나무), 식 셋(숲), 무거운 과일
+  const t = ctx.t || 0, a = 2 + Math.floor(ctx.rng() * lerpI(t, 2, 5)), k = 2 + Math.floor(ctx.rng() * (t < 0.5 ? 1 : 2)), b = k * a;
+  const form = ctx.mode === 'sprout' || t < 0.25 ? 1 : ctx.mode === 'forest' && !mini && t >= 0.6 ? 3 : 2;
   let eqs, q, ans;
-  if (ctx.mode === 'sprout') { eqs = [[side([['apple', 2]]), 2 * a]]; q = '사과 1개'; ans = a; }
-  else if (ctx.mode === 'forest' && !mini) { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b], [side([['melon', 1]]), side([['banana', 2]])]]; q = '수박 1개'; ans = 2 * b; }
+  if (form === 1) { eqs = [[side([['apple', 2]]), 2 * a]]; q = '사과 1개'; ans = a; }
+  else if (form === 3) { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b], [side([['melon', 1]]), side([['banana', 2]])]]; q = '수박 1개'; ans = 2 * b; }
   else { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b]]; q = '사과 1개'; ans = a; }
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">저울이 평평해요</div><div class="jua" style="font-size:20px">${q}는 몇 kg일까요?</div></section>
@@ -428,7 +448,7 @@ MOD.scale = (ctx, mini) => {
     wrong++; return '저울이 기울었어요. 식을 다시 볼까요?';
   }, '무게 확인');
   kp.say(`${String(ans).length}자리 숫자예요`, 'info');
-  ctx.setHint(() => { hints++; kp.say(ctx.mode === 'forest' ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
+  ctx.setHint(() => { hints++; kp.say(form === 1 ? `사과 2개가 ${2 * a}kg이니 반으로 나눠요` : form === 3 ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
 };
 
 /* 금: 초성 탐정섬 */
@@ -445,8 +465,9 @@ const CHOSUNG = window.PZ_DATA?.chosung || [
   { c: 'ㅂㅎㄱ', a: '비행기', cl: ['공항에서 타요', '날개가 있어요', '하늘 위 구름을 지나요'] }
 ];
 MOD.chosung = (ctx, mini) => {
-  const P = pick(ctx, CHOSUNG);
-  let shown = ctx.mode === 'sprout' ? 2 : 1, wrong = 0, hints = 0;
+  const P = pick(ctx, CHOSUNG, x => x.a.length);
+  // 첫 단계에서는 단서를 하나 더 공짜로 보여 줘요
+  let shown = Math.min(P.cl.length, (ctx.mode === 'sprout' ? 2 : 1) + ((ctx.t || 0) < 0.25 ? 1 : 0)), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
   host.innerHTML = `<div class="jua" style="font-size:56px;text-align:center;letter-spacing:8px;color:var(--teal)">${P.c}</div>
     <section class="card list" id="clues"></section><button class="btn line" id="more">단서 더 보기 (−20점)</button>
@@ -480,8 +501,8 @@ const EMOJI = window.PZ_DATA?.emoji || [
   { e: '🐸 + 🥚 + 🤔', a: '개구리 올챙이 적 생각 못 한다', o: ['우물 안 개구리', '개구리가 알을 낳는다', '닭이 먼저냐 달걀이 먼저냐'] }
 ];
 MOD.emoji = (ctx, mini) => {
-  const P = pick(ctx, EMOJI);
-  let opts = shuffle([P.a].concat(ctx.mode === 'sprout' ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
+  const P = pick(ctx, EMOJI, x => x.a.length);
+  let opts = shuffle([P.a].concat(ctx.mode === 'sprout' || (ctx.t || 0) < 0.3 ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   host.innerHTML = `<section class="card" style="text-align:center;padding:24px 12px"><div style="font-size:44px;line-height:1.3" role="img" aria-label="이모지 문제">${P.e}</div></section>
     <div class="note">무슨 뜻일까요? 하나를 골라요</div><div id="opts" class="grid"></div><div class="msg info" id="msg" aria-live="polite"></div>`;
@@ -509,7 +530,7 @@ function treasure(ctx) {
   const run = () => {
     stage.innerHTML = `<section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b>보물 지도 ${i + 1} / 5칸</b><span style="color:var(--muted)">${names[i]} 칸</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px">${names.map((n, k) => `<div style="height:10px;border-radius:999px;background:${k < i ? 'var(--mint)' : k === i ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div></section>`;
-    const sub = { ...ctx, week: null, el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; if (res.score >= 130) perfect++; i++; if (i < steps.length) run(); else fin(); } };
+    const lv = levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, level: lv, t: tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; if (res.score >= 130) perfect++; i++; if (i < steps.length) run(); else fin(); } };
     MOD[steps[i]](sub, true);
   };
   const fin = () => {
@@ -524,6 +545,7 @@ function treasure(ctx) {
 function finish(idx, real, res) {
   view = 'result';
   const stars = starsOf(res.score, S.mode), t = today(), isl = ISLANDS[idx];
+  S.lv = (S.lv || fresh().lv).slice(); S.lv[idx] = levelOf(idx) + 1; save();
   let coins = 0, notes = [];
   if (real) {
     coins = 10 + stars * 5;
