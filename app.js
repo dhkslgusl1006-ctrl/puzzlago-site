@@ -139,6 +139,9 @@ const bindLogin = () => app.querySelectorAll('[data-login]').forEach(b => b.oncl
   try { sessionStorage.setItem('pz.login', '1'); } catch (e) { }
   try { const { error } = await Cloud.signIn(b.dataset.login); if (error) throw error; } catch (e) { b.disabled = false; toast('로그인 창을 열지 못했어요. 잠시 뒤 다시 해 주세요'); }
 });
+// 앱(외부 브라우저 로그인): 실패하거나 그냥 닫으면 버튼을 다시 살려요
+window.addEventListener('pz-login-failed', () => { toast('로그인하지 못했어요. 다시 해 주세요'); refresh(); });
+window.addEventListener('pz-login-closed', () => { if (!me) refresh(); });
 // 손님에게 저장을 권하는 카드 (기록이 생긴 뒤에만)
 const saveCard = (title = '기록이 이 기기에만 있어요') => Cloud.enabled && !me && canAccount() && S.plays > 0 ? `<section class="card" style="display:flex;flex-direction:column;gap:10px;border-color:var(--orange2)">
     <div><b style="font-size:16px">${title}</b><div style="font-size:13px;color:var(--muted);margin-top:2px">카카오나 구글로 저장하면 폰을 바꾸거나 기록을 지워도 연속 ${S.streak}일, 코인 ${S.coins}개가 그대로 이어져요.</div></div>
