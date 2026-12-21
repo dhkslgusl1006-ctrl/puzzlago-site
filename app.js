@@ -89,6 +89,26 @@ const Ads = {
   }
 };
 
+/* 연속 기록
+   - S.streak 는 마지막으로 끝낸 날의 값이라, 며칠 쉬면 이미 끊긴 숫자가 남아 있어요. 화면에는 항상 liveStreak() 를 보여 줘요.
+   - 어제나 오늘 끝냈으면 그대로, 하루만 쉬었고 방파제가 있으면 아직 이어져요(오늘 풀면 방파제 1개를 써요). */
+const streakState = () => {
+  if (!S.streak || !S.lastDone) return 'none';
+  const t = today();
+  if (S.lastDone >= addDays(t, -1)) return 'on';
+  return S.lastDone === addDays(t, -2) && S.shields > 0 ? 'shield' : 'broken';
+};
+const liveStreak = () => ['on', 'shield'].includes(streakState()) ? S.streak : 0;
+const streakCard = () => {
+  const st = streakState();
+  if (st === 'shield') return `<section class="card" style="background:var(--mintbg);margin-bottom:16px"><b>어제 쉬었지만 연속 ${S.streak}일은 아직 안전해요</b><div style="font-size:13px;margin-top:2px">오늘 퍼즐을 풀면 방파제 1개로 이어져요.</div></section>`;
+  if (st === 'broken' && S.streak > 1) return `<section class="card" style="margin-bottom:16px"><b>쉬는 동안 연속 ${S.streak}일 기록이 끊겼어요</b><div style="font-size:13px;color:var(--muted);margin-top:2px">최고 기록 ${S.best}일은 그대로 남아 있어요. 오늘 풀면 1일부터 다시 시작해요.</div></section>`;
+  return '';
+};
+// 이번 주(월~일)에 오늘의 섬을 끝낸 날 수. WEEK_GOAL일째 되는 날 코인을 한 번 줘요(서버 pz_finish 와 같은 규칙)
+const WEEK_GOAL = 5, WEEK_COINS = 50;
+const weekDays = (t = today()) => { const mon = addDays(t, -weekIdx(t)); return ISLANDS.filter((x, i) => S.log[addDays(mon, i)]).length; };
+
 let view = 'home', tab = 'streak', rankTab = null, timer = null, toastT = null;
 const toast = t => { document.querySelector('.toast')?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => d.remove(), 2600); };
 
@@ -152,11 +172,11 @@ window.addEventListener('pz-login-failed', () => { toast('로그인하지 못했
 window.addEventListener('pz-login-closed', () => { if (!me) refresh(); });
 // 손님에게 저장을 권하는 카드 (기록이 생긴 뒤에만)
 const saveCard = (title = '기록이 이 기기에만 있어요') => Cloud.enabled && !me && canAccount() && S.plays > 0 ? `<section class="card" style="display:flex;flex-direction:column;gap:10px;border-color:var(--orange2)">
-    <div><b style="font-size:16px">${title}</b><div style="font-size:13px;color:var(--muted);margin-top:2px">카카오나 구글로 저장하면 폰을 바꾸거나 기록을 지워도 연속 ${S.streak}일, 코인 ${S.coins}개가 그대로 이어져요.</div></div>
+    <div><b style="font-size:16px">${title}</b><div style="font-size:13px;color:var(--muted);margin-top:2px">카카오나 구글로 저장하면 폰을 바꾸거나 기록을 지워도 연속 ${liveStreak()}일, 코인 ${S.coins}개가 그대로 이어져요.</div></div>
     ${loginButtons()}</section>` : '';
 
 /* 공통 머리와 아래 탭 */
-const statusPills = () => `<div class="row"><span class="pill">${ICON.flame}${S.streak}일</span><span class="pill">${ICON.coin}${S.coins}</span></div>`;
+const statusPills = () => `<div class="row"><span class="pill">${ICON.flame}${liveStreak()}일</span><span class="pill">${ICON.coin}${S.coins}</span></div>`;
 const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="home" ${cur === 'home' ? 'aria-current="page"' : ''}>${ICON.home}홈</button>
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
@@ -174,12 +194,12 @@ function renderHome() {
     return `<button class="day ${st}" data-play="${i}" aria-label="${x.day}요일 ${x.name}${i === wi ? ', 오늘' : ', 연습하기'}"><i>${mark}</i>${x.day}<small>${x.short}</small></button>`;
   }).join('');
   const dt = parseDay(t);
-  const weekDone = ISLANDS.filter((x, i) => S.log[addDays(monday, i)]).length;
+  const weekDone = weekDays(t);
   app.innerHTML = `
   <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply"><div class="row">${statusPills()}${Cloud.enabled ? `<button class="iconbtn" data-go="account" aria-label="${me ? '내 계정' : '기록 저장하기'}" style="${me ? 'background:var(--mint)' : ''}">${ICON.user}</button>` : ''}</div></div>
-  <div class="pad"><div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일</div>
+  <div class="pad"><div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
-  <div class="pad" style="margin-top:16px"><section class="hero">
+  <div class="pad" style="margin-top:16px">${streakCard()}<section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
     <div class="row" style="justify-content:space-between;align-items:flex-start">
       <div><span class="tag ${done ? '' : 'solid'}">${done ? `별 ${S.log[t].stars}개 받음` : '오늘의 퍼즐'}</span>
         <div class="jua" style="font-size:25px;margin-top:14px;line-height:1.25">${isl.title}</div></div>
@@ -236,8 +256,9 @@ function startPlay(idx) {
     done(res) { clearInterval(timer); finish(idx, real, res); }
   };
   let hintFn = null;
+  // 힌트 함수는 새로 보여 줄 것이 있는지 먼저 보고, 있을 때만 ctx.useHint() 로 값을 받아요
   ctx.setHint = f => { hintFn = f; };
-  app.querySelector('#hint').onclick = () => { if (hintFn && ctx.useHint()) hintFn(); };
+  app.querySelector('#hint').onclick = () => { if (hintFn) hintFn(); };
   if (isl.id === 'treasure') treasure(ctx); else MOD[isl.id](ctx);
 }
 
@@ -340,7 +361,16 @@ MOD.hive = ctx => {
     const g = P.golden.includes(w); if (g) S.golden++;
     say(g ? `황금 단어! +${w.length * 10 + 50}점` : `좋아요! +${w.length * 10}점`, g ? 'gold' : 'good'); drawCur(); draw();
   };
-  ctx.setHint(() => { const left = words.filter(w => !found.includes(w)); if (!left.length) return; hints++; const w = left[Math.floor(Math.random() * left.length)]; say(`힌트: ${w.slice(0, 2)}로 시작하는 ${w.length}글자 단어`, 'info'); draw(); });
+  let lastHint = '';
+  const hinted = new Set();
+  ctx.setHint(() => {
+    const left = words.filter(w => !found.includes(w));
+    if (!left.length) return say('단어를 모두 찾았어요', 'good');
+    const news = left.filter(w => !hinted.has(w));
+    if (!news.length) { if (!left.includes(lastHint)) lastHint = left[0]; }
+    else { if (!ctx.useHint()) return; hints++; lastHint = news[Math.floor(Math.random() * news.length)]; hinted.add(lastHint); }
+    say(`힌트: ${lastHint.slice(0, 2)}로 시작하는 ${lastHint.length}글자 단어`, 'info'); draw();
+  });
   $('#end').onclick = () => {
     const lines = [[`찾은 단어 ${found.length}개`, found.filter(w => !P.golden.includes(w)).reduce((n, w) => n + w.length * 10, 0)]];
     found.filter(w => P.golden.includes(w)).forEach(w => lines.push([`황금 단어 ${w}`, w.length * 10 + 50]));
@@ -375,7 +405,7 @@ MOD.jamo = (ctx, mini) => {
   const P = pick(ctx, pool, x => jamoCost(x.w)), ans = split(P.w);
   const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 1, 3));
   const tiles = shuffle(ans.concat(decoy).map((j, i) => ({ j, i })), ctx.rng);
-  let seq = [], wrong = 0, hints = 0;
+  let seq = [], wrong = 0, hints = 0, solved = false;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
   host.innerHTML = `<section class="card"><div style="font-size:12px;color:var(--muted)">힌트</div><div class="jua" style="font-size:22px">${esc(P.h)}</div><div class="note" style="text-align:left">${P.w.length}글자 낱말 · 블록 ${ans.length}개를 써요</div></section>
     <div class="row" id="out" style="justify-content:center"></div><div class="msg info" id="msg" aria-live="polite">블록을 순서대로 눌러 낱말을 만들어요</div>
@@ -392,10 +422,16 @@ MOD.jamo = (ctx, mini) => {
   $('#del').onclick = () => { seq.pop(); draw(); };
   $('#ok').onclick = () => {
     const txt = compose(seq.map(k => tiles[k].j));
-    if (txt === P.w) { host.querySelectorAll('button').forEach(b => b.disabled = true); say(`정답! ${P.w}`, 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: P.w.length + '글자 낱말' })); }
+    if (txt === P.w) { solved = true; host.querySelectorAll('button').forEach(b => b.disabled = true); say(`정답! ${P.w}`, 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: P.w.length + '글자 낱말' })); }
     else { wrong++; say(seq.length < ans.length ? '블록이 더 필요해요' : '아직 아니에요. 순서를 바꿔 볼까요?', 'bad'); }
   };
-  ctx.setHint(() => { const txtOk = ans.findIndex((j, i) => tiles[seq[i]]?.j !== j); const need = txtOk < 0 ? ans.length : txtOk; seq = seq.slice(0, need); const k = tiles.findIndex((t, kk) => t.j === ans[need] && !seq.includes(kk)); if (k >= 0) { seq.push(k); hints++; say('다음 블록을 넣어 줬어요', 'info'); draw(); } });
+  ctx.setHint(() => {
+    const diff = ans.findIndex((j, i) => tiles[seq[i]]?.j !== j), need = diff < 0 ? ans.length : diff;
+    if (need === ans.length) { if (!solved) { seq = seq.slice(0, need); draw(); say('다 맞췄어요. 확인을 눌러요', 'info'); } return; }
+    const keep = seq.slice(0, need), k = tiles.findIndex((t, kk) => t.j === ans[need] && !keep.includes(kk));
+    if (k < 0 || !ctx.useHint()) return;
+    seq = keep.concat(k); hints++; say('다음 블록을 넣어 줬어요', 'info'); draw();
+  });
   draw();
 };
 
@@ -415,12 +451,12 @@ MOD.cipher = (ctx, mini) => {
       <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="${SHAPES[r.k].n}"><polygon points="${poly(r.k)}" fill="${SHAPES[r.k].fill}" stroke="#12363D" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Jua" font-size="22" fill="#12363D" class="q">?</text></svg>
       <span aria-hidden="true">→</span><span class="jua" style="font-size:34px;margin-left:auto">${r.v}</span></div>`).join('')}</section>`;
   ctx.el.appendChild(host);
-  let wrong = 0, hints = 0;
+  let wrong = 0, hints = 0, solved = false;
   const kp = keypad(ctx, n, c => {
-    if (c === code) { host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
+    if (c === code) { solved = true; host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
     wrong++; return '틀렸어요. 꼭짓점 수를 다시 세어 볼까요?';
   }, '자물쇠 열기');
-  ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } });
+  ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { if (!ctx.useHint()) return; qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } else if (!solved) kp.say('숫자를 모두 보여 줬어요. 위에서부터 넣어 봐요', 'info'); });
 };
 
 /* 목: 숫자 저울섬 */
@@ -442,13 +478,14 @@ MOD.scale = (ctx, mini) => {
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">저울이 평평해요</div><div class="jua" style="font-size:20px">${q}는 몇 kg일까요?</div></section>
     ${eqs.map(([l, r]) => `<div class="eq">${l}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${typeof r === 'number' ? `<span>${r}kg</span>` : r}</div>`).join('')}`;
   ctx.el.appendChild(host);
-  let wrong = 0, hints = 0;
+  let wrong = 0, hints = 0, solved = false;
   const kp = keypad(ctx, String(ans).length, c => {
-    if (+c === ans) { const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `${q} = ?kg` })); return true; }
+    if (+c === ans) { solved = true; const r = scoreOf(ctx, wrong, hints); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `${q} = ?kg` })); return true; }
     wrong++; return '저울이 기울었어요. 식을 다시 볼까요?';
   }, '무게 확인');
   kp.say(`${String(ans).length}자리 숫자예요`, 'info');
-  ctx.setHint(() => { hints++; kp.say(form === 1 ? `사과 2개가 ${2 * a}kg이니 반으로 나눠요` : form === 3 ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
+  // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
+  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(form === 1 ? `사과 2개가 ${2 * a}kg이니 반으로 나눠요` : form === 3 ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
 };
 
 /* 금: 초성 탐정섬 */
@@ -480,10 +517,12 @@ MOD.chosung = (ctx, mini) => {
   $('#f').onsubmit = e => {
     e.preventDefault(); const v = $('#ans').value.replace(/\s/g, '');
     if (!v) return say('낱말을 입력해 주세요', 'bad');
-    if (v === P.a) { host.querySelectorAll('button,input').forEach(b => b.disabled = true); say(`정답! ${P.a}`, 'good'); const r = scoreOf(ctx, wrong, Math.max(0, hints)); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `단서 ${shown}개` })); }
+    if (v === P.a) { solved = true; host.querySelectorAll('button,input').forEach(b => b.disabled = true); say(`정답! ${P.a}`, 'good'); const r = scoreOf(ctx, wrong, Math.max(0, hints)); doneButton(ctx, mini ? '다음 칸으로' : '결과 보기', () => ctx.done({ ...r, share: `단서 ${shown}개` })); }
     else { wrong++; say('범인이 아니에요. 단서를 다시 봐요', 'bad'); }
   };
-  ctx.setHint(() => { hints++; say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); });
+  // 첫 글자 힌트는 한 번만 값을 받고, 다시 누르면 그냥 다시 보여 줘요
+  let firstShown = false, solved = false;
+  ctx.setHint(() => { if (solved || (!firstShown && !ctx.useHint())) return; if (!firstShown) { firstShown = true; hints++; } say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); });
   draw();
 };
 
@@ -517,7 +556,7 @@ MOD.emoji = (ctx, mini) => {
       else { wrong++; off.add(o); draw(); say('아쉬워요. 다시 골라 봐요', 'bad'); }
     });
   };
-  ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (w && !solved) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } });
+  ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (solved) return; if (!w) return say('이제 하나만 남았어요', 'info'); if (ctx.useHint()) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } });
   draw();
 };
 
@@ -557,9 +596,10 @@ function finish(idx, real, res) {
     S.stars += stars; S.isle[idx] += stars; S.plays++;
     S.log[t] = { i: idx, stars, score: res.score };
     for (const [d, c, extra] of [[3, 30], [7, 100, 'shield'], [30, 0, 'title'], [100, 0, 'frame']]) {
-      if (S.streak >= d && !S.claimed[d]) { S.claimed[d] = true; coins += c; if (extra === 'shield') S.shields = Math.min(2, S.shields + 1); notes.push(`${d}일 연속 달성! ${c ? `코인 ${c}` : ''}${extra === 'shield' ? ' + 방파제' : extra === 'title' ? '칭호 퍼즐 탐험가' : extra === 'frame' ? '금색 테두리' : ''}`); }
+      if (S.streak >= d && !S.claimed[d]) { S.claimed[d] = true; coins += c; if (extra === 'shield') S.shields = Math.min(2, S.shields + 1); notes.push(`${d}일 연속 달성! ${c ? `코인 ${c}` : ''}${extra === 'shield' ? ' + 방파제' : extra === 'title' ? '칭호 퍼즐 탐험가' : extra === 'frame' ? '홈 화면 금색 테두리' : ''}`); }
     }
     if (res.treasure) { coins += 50; notes.push('보물 상자를 열었어요! 코인 50'); }
+    if (weekDays(t) === WEEK_GOAL) { coins += WEEK_COINS; notes.push(`이번 주 ${WEEK_GOAL}일을 채웠어요! 코인 ${WEEK_COINS}`); }
     S.coins += coins; save();
     if (me || S.account) {
       const job = { p_day: t, p_island: idx, p_score: Math.min(1000, Math.max(0, Math.round(res.score))), p_treasure: !!res.treasure, p_golden: res.golden || 0 };
@@ -567,7 +607,7 @@ function finish(idx, real, res) {
       flushPending();
     }
   }
-  const share = `퍼즐라고 ${isl.name}\n${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${res.score}점 · ${res.share || ''}\n연속 ${S.streak}일`;
+  const share = `퍼즐라고 ${isl.name}\n${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${res.score}점 · ${res.share || ''}\n연속 ${liveStreak()}일`;
   app.innerHTML = `
   <div class="pad" style="text-align:center;padding-top:32px"><span class="emblem" style="margin:0 auto 12px">${emblem(idx)}</span><div class="eyebrow">${isl.day}요일 ${isl.name} ${real ? '완료' : '연습 완료'}</div>
     <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
@@ -594,15 +634,15 @@ function finish(idx, real, res) {
 let resetArm = false;
 function renderRewards() {
   const tabs = [['streak', '연속 출석'], ['badge', '배지'], ['shop', '상점']];
-  const miles = [[3, '코인 30'], [7, '코인 100 + 방파제'], [30, '칭호 퍼즐 탐험가'], [100, '금색 캐릭터 테두리']];
+  const miles = [[3, '코인 30'], [7, '코인 100 + 방파제'], [30, '칭호 퍼즐 탐험가'], [100, '홈 화면 금색 테두리']];
   const badges = ISLANDS.map((x, i) => [x.short === '보물' ? '보물 사냥꾼' : `${x.short} 장인`, `${x.name} 별`, S.isle[i], 30])
     .concat([['황금 손', '황금 단어', S.golden, 10], ['첫 걸음', '퍼즐 완료', S.plays, 1]]);
-  const shop = [['hint', '힌트 1개', '막힐 때 쓰는 힌트', 30, '#F2A23A'], ['shield', '방파제', `하루 쉬어도 연속 기록 유지 (보유 ${S.shields}/2)`, 80, '#3DBFA0'], ['hat', '캐릭터 모자', S.hat ? '이미 가지고 있어요' : '내 캐릭터 꾸미기', 120, '#E8891C']];
+  const shop = [['hint', '힌트 1개', '막힐 때 쓰는 힌트', 30, '#F2A23A'], ['shield', '방파제', `하루 쉬어도 연속 기록 유지 (보유 ${S.shields}/2)`, 80, '#3DBFA0']];
   let body = '';
-  if (tab === 'streak') body = `<section class="hero" style="border-radius:20px"><div class="row" style="align-items:center;gap:10px">${ICON.flame.replace(/16/g, '36')}<div><div class="jua" style="font-size:26px">${S.streak}일 연속 도전 중</div><div style="font-size:13px">방파제 ${S.shields}개 · 최고 기록 ${S.best}일</div></div></div></section>
-    <section class="card list" style="padding:2px 16px">${miles.map(([d, p]) => { const got = S.claimed[d]; return `<div><span class="dot" style="${got ? 'background:var(--mint)' : 'background:#fff;border:3px solid var(--orange2)'}">${got ? '완료' : `${Math.max(0, d - S.streak)}일`}</span><div style="flex:1"><b>${d}일</b><div style="font-size:13px;color:var(--muted)">${p}</div></div><small style="font-weight:700;color:${got ? 'var(--good)' : 'var(--gold)'}">${got ? '받음' : `${Math.max(0, d - S.streak)}일 남음`}</small></div>`; }).join('')}</section>`;
+  if (tab === 'streak') body = `<section class="hero" style="border-radius:20px"><div class="row" style="align-items:center;gap:10px">${ICON.flame.replace(/16/g, '36')}<div><div class="jua" style="font-size:26px">${liveStreak() ? `${liveStreak()}일 연속 도전 중` : '오늘 풀면 1일부터 시작'}</div><div style="font-size:13px">방파제 ${S.shields}개 · 최고 기록 ${S.best}일</div></div></div></section>
+    <section class="card list" style="padding:2px 16px">${miles.map(([d, p]) => { const got = S.claimed[d]; return `<div><span class="dot" style="${got ? 'background:var(--mint)' : 'background:#fff;border:3px solid var(--orange2)'}">${got ? '완료' : `${Math.max(0, d - liveStreak())}일`}</span><div style="flex:1"><b>${d}일</b><div style="font-size:13px;color:var(--muted)">${p}</div></div><small style="font-weight:700;color:${got ? 'var(--good)' : 'var(--gold)'}">${got ? '받음' : `${Math.max(0, d - liveStreak())}일 남음`}</small></div>`; }).join('')}</section>`;
   if (tab === 'badge') body = `<div class="grid g3">${badges.map(([n, how, v, goal]) => { const on = v >= goal; return `<div class="badge ${on ? '' : 'off'}"><svg width="48" height="48" viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,2 39,12 39,32 22,42 5,32 5,12" fill="${on ? '#F2A23A' : '#F3E4C6'}" stroke="#1D2B2E" stroke-width="2"/></svg><div>${esc(n)}</div><small>${how} ${Math.min(v, goal)}/${goal}</small></div>`; }).join('')}</div>`;
-  if (tab === 'shop') body = `<div style="display:flex;flex-direction:column;gap:10px">${shop.map(([id, n, d, p, c]) => `<div class="card row" style="align-items:center;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:${c};flex:none"></span><div style="flex:1"><b>${n}</b><div style="font-size:12px;color:var(--muted)">${d}</div></div><button class="btn main" data-buy="${id}" data-p="${p}" style="min-height:44px;font-size:13px" ${(id === 'hat' && S.hat) || (id === 'shield' && S.shields >= 2) || S.coins < p ? 'disabled' : ''}>코인 ${p}</button></div>`).join('')}
+  if (tab === 'shop') body = `<div style="display:flex;flex-direction:column;gap:10px">${shop.map(([id, n, d, p, c]) => `<div class="card row" style="align-items:center;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:${c};flex:none"></span><div style="flex:1"><b>${n}</b><div style="font-size:12px;color:var(--muted)">${d}</div></div><button class="btn main" data-buy="${id}" data-p="${p}" style="min-height:44px;font-size:13px" ${(id === 'shield' && S.shields >= 2) || S.coins < p ? 'disabled' : ''}>코인 ${p}</button></div>`).join('')}
     ${Ads.canShow() ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn line" data-ad="hint" style="min-height:44px;font-size:13px">광고 보고 힌트 1개</button><button class="btn line" data-ad="shield" style="min-height:44px;font-size:13px" ${S.shields >= 2 ? 'disabled' : ''}>광고 보고 방파제</button></div>` : ''}
     <p class="note">코인은 퍼즐로만 모을 수 있어요. 결제로 점수나 순위를 살 수 없어요.</p>
     <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
@@ -613,8 +653,8 @@ function renderRewards() {
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
   app.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
     const p = +b.dataset.p, id = b.dataset.buy; if (S.coins < p) return;
-    S.coins -= p; if (id === 'hint') S.hints++; if (id === 'shield') S.shields++; if (id === 'hat') S.hat = true;
-    save(); sync('pz_buy', { p_item: id }); toast(id === 'hint' ? `힌트를 샀어요. 보유 ${S.hints}개` : id === 'shield' ? '방파제를 샀어요' : '모자를 샀어요'); renderRewards();
+    S.coins -= p; if (id === 'hint') S.hints++; if (id === 'shield') S.shields++;
+    save(); sync('pz_buy', { p_item: id }); toast(id === 'hint' ? `힌트를 샀어요. 보유 ${S.hints}개` : '방파제를 샀어요'); renderRewards();
   });
   app.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => {
     const kind = b.dataset.ad;
@@ -638,7 +678,7 @@ function renderAccount() {
       <button class="btn main" id="nickOk">이름 바꾸기</button>
       <p class="note" style="margin:0">실명 대신 별명을 써 주세요. 1~12글자.</p></section>
     <section class="card list" style="padding:2px 16px">
-      <div style="justify-content:space-between"><span>연속 출석</span><b>${S.streak}일 (최고 ${S.best}일)</b></div>
+      <div style="justify-content:space-between"><span>연속 출석</span><b>${liveStreak()}일 (최고 ${S.best}일)</b></div>
       <div style="justify-content:space-between"><span>코인</span><b>${S.coins}</b></div>
       <div style="justify-content:space-between"><span>모은 별</span><b>${S.stars}</b></div></section>
     <p class="note" style="margin:0">기록은 서버에 저장돼요. 다른 폰이나 컴퓨터에서 같은 계정으로 들어오면 그대로 이어져요.</p>
@@ -654,7 +694,7 @@ function renderAccount() {
       <b style="font-size:18px">기록을 계정에 저장해요</b>
       <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7">
         <li>폰을 바꾸거나 브라우저 기록을 지워도 이어져요</li>
-        <li>연속 ${S.streak}일, 코인 ${S.coins}개, 별 ${S.stars}개를 그대로 옮겨요</li>
+        <li>연속 ${liveStreak()}일, 코인 ${S.coins}개, 별 ${S.stars}개를 그대로 옮겨요</li>
         <li>이번 주 전체 랭킹에 이름이 올라가요</li></ul>
       ${loginButtons()}
       <p class="note" style="margin:0">로그인하면 이름(별명)과 계정 식별값, 게임 기록만 저장해요. <a href="privacy.html">개인정보처리방침</a></p></section>
@@ -745,26 +785,21 @@ function renderAgeGate() {
   app.querySelector('#ageSkip').onclick = () => done('child');
 }
 
-/* 랭킹 (가족 데이터는 예시) */
+/* 랭킹: 서버가 확인한 이번 주 기록만 보여 줘요. 가족 랭킹은 진짜로 연결할 수 있을 때 넣어요 */
 function renderRanking() {
   rankTab = rankTab || S.mode;
-  const t = today(), monday = addDays(t, -weekIdx(t));
+  const t = today(), monday = addDays(t, -weekIdx(t)), days = weekDays(t);
   let mine = 0; for (let i = 0; i < 7; i++) mine += S.log[addDays(monday, i)]?.stars || 0;
-  const sample = { sprout: [['지우', 9], ['하린', 7], ['도윤', 4]], tree: [['엄마', 8], ['아빠', 6], ['할머니', 3]], forest: [['아빠', 7], ['삼촌', 5], ['엄마', 2]] }[rankTab];
-  const list = sample.concat(rankTab === S.mode ? [['나', mine]] : []).sort((x, y) => y[1] - x[1]);
-  const donePeople = list.length;
-  app.innerHTML = `<div class="top" style="display:block"><h1 style="margin:0;font-size:28px">우리 가족 랭킹</h1><div style="font-size:13px;color:var(--muted)">이번 주 별 순위 · 월요일에 새로 시작해요</div></div>
+  app.innerHTML = `<div class="top" style="display:block"><h1 style="margin:0;font-size:28px">이번 주 랭킹</h1><div style="font-size:13px;color:var(--muted)">별 순위 · 월요일에 새로 시작해요</div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:14px">
+    <section class="card row" style="justify-content:space-between;align-items:center;background:#FFE3B0"><b>이번 주 내가 모은 별</b><span class="jua" style="font-size:24px">${mine}개</span></section>
+    <section class="card" style="background:var(--mintbg)"><div class="row" style="justify-content:space-between;font-weight:700;font-size:14px"><span>이번 주 목표: ${WEEK_GOAL}일 완료</span><span style="color:var(--teal)">${Math.min(days, WEEK_GOAL)} / ${WEEK_GOAL}일</span></div>
+      <div class="bar" style="background:#fff;margin-top:8px"><div style="width:${Math.min(100, days / WEEK_GOAL * 100)}%"></div></div><div style="font-size:12px;margin-top:6px">${days >= WEEK_GOAL ? '목표를 채웠어요! 다음 주 월요일에 새로 시작해요' : `${WEEK_GOAL}일째 퍼즐을 끝내면 코인 ${WEEK_COINS}을 받아요`}</div></section>
+    ${Cloud.enabled ? `<div class="sec" style="margin:4px 0 -4px"><h2>전체 랭킹</h2><span>계정에 저장한 사람들의 기록</span></div>
     <div class="seg" role="tablist">${MODES.map(m => `<button role="tab" aria-selected="${rankTab === m.id}" data-r="${m.id}">${m.name}</button>`).join('')}</div>
-    <section class="card list" style="padding:2px 16px">${list.map(([n, s], i) => `<div style="${n === '나' ? 'background:#FFE3B0;margin:0 -16px;padding:12px 16px' : ''}"><b style="width:20px;color:${i === 0 ? 'var(--gold)' : 'var(--muted)'}">${i + 1}</b><span class="dot" style="background:${['#F2A23A', '#7FC8D0', '#3DBFA0', '#F3E4C6'][i] || '#F3E4C6'};font-family:Jua;font-size:16px">${esc(n[0])}</span><b style="flex:1">${esc(n)}</b><span>별 ${s}</span></div>`).join('')}</section>
-    <p class="note" style="margin:-6px 0 0">가족 기록은 예시예요. 실제 친구 연결은 앱 버전에서 만들어요.</p>
-    ${Cloud.enabled ? `<div class="sec" style="margin:4px 0 -4px"><h2>이번 주 전체 랭킹</h2><span>서버가 확인한 기록만</span></div>
     <section class="card list" id="worldRank" style="padding:2px 16px"><div class="note" style="padding:12px 0">불러오는 중이에요</div></section>
     ${me ? '' : canAccount() ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><b>로그인하면 내 이름도 랭킹에 올라가요</b>${loginButtons()}</section>` : ''}` : ''}
-    <section class="card" style="background:var(--mintbg)"><div class="row" style="justify-content:space-between;font-weight:700;font-size:14px"><span>함께 목표: 모두 주 5일 완료</span><span style="color:var(--teal)">${Object.keys(S.log).filter(d => d >= monday).length} / 5일</span></div>
-      <div class="bar" style="background:#fff;margin-top:8px"><div style="width:${Math.min(100, Object.keys(S.log).filter(d => d >= monday).length * 20)}%"></div></div><div style="font-size:12px;margin-top:6px">성공하면 가족 모두 코인 50을 받아요 (${donePeople}명)</div></section>
-    <button class="btn line" id="invite" style="border-style:dashed">친구 코드 복사 · PZL-7K2Q</button>
-    ${plusBanner('진짜 가족 리그 만들기', '플러스로 가족 6명 프로필과 실시간 랭킹')}<div style="height:16px"></div></div>
+    ${plusBanner('가족끼리 겨루는 랭킹', '플러스에서 준비하고 있어요')}<div style="height:16px"></div></div>
   ${tabsNav('ranking')}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rankTab = b.dataset.r; renderRanking(); });
   bindLogin();
@@ -778,11 +813,12 @@ function renderRanking() {
         : '<div class="note" style="padding:12px 0">이번 주 이 난이도 기록이 아직 없어요. 첫 번째가 되어 보세요!</div>';
     }).catch(() => { const box = app.querySelector('#worldRank'); if (box) box.innerHTML = '<div class="note" style="padding:12px 0">랭킹을 불러오지 못했어요</div>'; });
   }
-  app.querySelector('#invite').onclick = async e => { try { await navigator.clipboard.writeText('퍼즐라고 친구 코드 PZL-7K2Q'); toast('친구 코드를 복사했어요'); } catch (err) { toast('복사가 막혔어요. 코드: PZL-7K2Q'); } };
   bindNav();
 }
 
 if (S.age) renderHome(); else renderAgeGate();
+// 쓸 곳이 없던 캐릭터 모자는 상점에서 뺐어요. 이미 산 손님에게는 코인을 돌려줘요(계정 기록은 서버 0002 파일이 돌려줘요)
+if (S.hat && !S.account) { S.hat = false; S.coins += 120; save(); refresh(); toast('캐릭터 모자가 없어져서 코인 120개를 돌려드렸어요'); }
 // 안드로이드 앱: 뒤로 버튼(또는 뒤로 가기 몸짓)
 // 화면을 바꿔 그리는 방식이라 웹뷰에 '뒤로' 기록이 없어서, 그냥 두면 버튼이 아무 일도 하지 않아요.
 // 홈이 아닌 화면에서는 홈으로, 홈(또는 첫 연령 확인)에서는 2초 안에 한 번 더 누르면 앱을 닫아요.
