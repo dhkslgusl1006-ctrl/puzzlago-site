@@ -16,6 +16,7 @@ const ICON = {
   back: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   home: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   gift: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/></svg>',
+  user: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></svg>',
   rank: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V12h4v8M10 20V6h4v14M16 20v-6h4v6"/></svg>',
   bulb: '<svg class="ico" style="width:18px;height:18px" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"/></svg>',
   shuffle: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5C14 8 15 7 17 7h3M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>',
@@ -83,6 +84,66 @@ const Ads = {
 let view = 'home', tab = 'streak', rankTab = null, timer = null, toastT = null;
 const toast = t => { document.querySelector('.toast')?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => d.remove(), 2600); };
 
+
+/* 계정 저장 (cloud.js 가 켜졌을 때만)
+   - 손님은 지금처럼 기기 안에만 저장해요.
+   - 만 14세 이상만 카카오·구글로 저장할 수 있어요(14세 미만은 보호자 동의가 필요해서 아직 막아 둬요).
+   - 로그인하면 기기 기록을 서버로 한 번 옮기고, 그다음부터 코인·별·연속 출석은 서버 계산이 기준이에요.
+     화면은 먼저 바로 바꾸고(빠르게), 서버 답이 오면 그 값으로 맞춰요. */
+const Cloud = window.PZ_CLOUD || { enabled: false };
+let me = null; // 로그인하면 { nickname, provider }
+const canAccount = () => !!S.age && (S.age.band === 'adult' || S.age.acct === true);
+const SERVER_KEYS = ['mode', 'coins', 'stars', 'streak', 'best', 'lastDone', 'shields', 'hints', 'hat', 'golden', 'plays', 'isle', 'claimed', 'log'];
+const applyServer = st => {
+  if (!st || typeof st !== 'object') return;
+  SERVER_KEYS.forEach(k => { if (k in st) S[k] = st[k] ?? fresh()[k]; });
+  if (me) me.nickname = st.nickname || me.nickname;
+  save();
+};
+const refresh = () => { if (!S.age) return; if (view === 'home') renderHome(); else if (view === 'rewards') renderRewards(); else if (view === 'account') renderAccount(); };
+const resync = () => Cloud.call('pz_state').then(st => { applyServer(st); refresh(); }).catch(() => { });
+const sync = (fn, args) => {
+  if (!me) return Promise.resolve();
+  return Cloud.call(fn, args).then(st => { applyServer(st); refresh(); return st; })
+    .catch(() => { toast('서버와 연결이 잠시 끊겼어요. 다시 연결되면 맞춰 드려요'); resync(); });
+};
+// 인터넷이 끊겼을 때 끝낸 오늘의 섬은 기기에 줄 세워 두었다가 다음에 보내요(서버가 하루 한 번만 받아요)
+const flushPending = async () => {
+  if (!me || !S.pending?.length) return;
+  const list = S.pending.slice();
+  for (const job of list) {
+    try { applyServer(await Cloud.call('pz_finish', job)); S.pending = (S.pending || []).filter(j => j.p_day !== job.p_day); save(); }
+    catch (e) { if (!/bad day|bad island/.test(e?.message || '')) break; S.pending = S.pending.filter(j => j.p_day !== job.p_day); save(); }
+  }
+  refresh();
+};
+const guestPayload = () => ({ mode: S.mode, coins: S.coins, streak: S.streak, best: S.best, shields: S.shields, hints: S.hints, hat: S.hat, golden: S.golden, log: S.log });
+async function connect(u) {
+  if (me) return;
+  me = { nickname: '', provider: Cloud.provider(u) };
+  let justLogin = false; try { justLogin = sessionStorage.getItem('pz.login') === '1'; sessionStorage.removeItem('pz.login'); } catch (e) { }
+  try {
+    const st = await Cloud.call('pz_import_guest', { g: guestPayload() });
+    applyServer(st); S.account = true; save();
+    if (st.import === 'imported' && st.plays) toast('이 기기 기록을 계정에 옮겼어요. 이제 어디서든 이어져요');
+    else if (st.import === 'kept_account' || (st.import === 'skipped' && justLogin)) toast('계정에 저장된 기록을 불러왔어요');
+    else if (st.import === 'imported') toast('계정에 저장하기 시작했어요');
+    await flushPending();
+    refresh();
+  } catch (e) { me = null; toast('계정 기록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요'); }
+}
+const resetLocal = () => { S = Object.assign(fresh(), { age: S.age, mode: S.mode }); save(); };
+const loginButtons = () => `<div class="grid g2"><button class="btn kakao" data-login="kakao">카카오로 저장</button><button class="btn google" data-login="google">구글로 저장</button></div>`;
+const bindLogin = () => app.querySelectorAll('[data-login]').forEach(b => b.onclick = async () => {
+  b.disabled = true;
+  try { sessionStorage.setItem('pz.login', '1'); } catch (e) { }
+  try { const { error } = await Cloud.signIn(b.dataset.login); if (error) throw error; } catch (e) { b.disabled = false; toast('로그인 창을 열지 못했어요. 잠시 뒤 다시 해 주세요'); }
+});
+// 손님에게 저장을 권하는 카드 (기록이 생긴 뒤에만)
+const saveCard = (title = '기록이 이 기기에만 있어요') => Cloud.enabled && !me && canAccount() && S.plays > 0 ? `<section class="card" style="display:flex;flex-direction:column;gap:10px;border-color:var(--orange2)">
+    <div><b style="font-size:16px">${title}</b><div style="font-size:13px;color:var(--muted);margin-top:2px">카카오나 구글로 저장하면 폰을 바꾸거나 기록을 지워도 연속 ${S.streak}일, 코인 ${S.coins}개가 그대로 이어져요.</div></div>
+    ${loginButtons()}</section>` : '';
+
 /* 공통 머리와 아래 탭 */
 const statusPills = () => `<div class="row"><span class="pill">${ICON.flame}${S.streak}일</span><span class="pill">${ICON.coin}${S.coins}</span></div>`;
 const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
@@ -90,7 +151,7 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { clearInterval(timer); if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking, plus: renderPlus })[v](); window.scrollTo(0, 0); }
+function go(v) { clearInterval(timer); if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 function renderHome() {
@@ -104,7 +165,7 @@ function renderHome() {
   const dt = parseDay(t);
   const weekDone = ISLANDS.filter((x, i) => S.log[addDays(monday, i)]).length;
   app.innerHTML = `
-  <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply">${statusPills()}</div>
+  <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply"><div class="row">${statusPills()}${Cloud.enabled ? `<button class="iconbtn" data-go="account" aria-label="${me ? '내 계정' : '기록 저장하기'}" style="${me ? 'background:var(--mint)' : ''}">${ICON.user}</button>` : ''}</div></div>
   <div class="pad"><div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
   <div class="pad" style="margin-top:16px"><section class="hero">
@@ -120,10 +181,12 @@ function renderHome() {
     <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
     <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
+    ${saveCard() ? `<div style="margin-top:16px">${saveCard()}</div>` : ''}
     <div style="margin-top:16px">${plusBanner()}</div>
     <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p></div>
   ${tabsNav('home')}`;
-  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); });
+  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); sync('pz_set_mode', { p_mode: S.mode }); });
+  bindLogin();
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => startPlay(+b.dataset.play));
   bindNav();
 }
@@ -153,9 +216,9 @@ function startPlay(idx) {
     mode, rng: rngOf(seed), seed, week: Math.floor(dayNum(t) / 7), mini: false,
     el: app.querySelector('#stage'),
     useHint() {
-      if (S.hints > 0) { S.hints--; save(); hintLbl(); return true; }
+      if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
       if (mode === 'sprout') return true;
-      if (S.coins >= 30) { S.coins -= 30; save(); return true; }
+      if (S.coins >= 30) { S.coins -= 30; save(); sync('pz_use_hint'); return true; }
       toast('코인이 부족해요. 퍼즐을 풀어 코인을 모아요'); return false;
     },
     timeBonus: () => limit ? Math.min(left, 60) : 0,
@@ -265,7 +328,7 @@ MOD.hive = ctx => {
     found.filter(w => P.golden.includes(w)).forEach(w => lines.push([`황금 단어 ${w}`, w.length * 10 + 50]));
     if (hints && ctx.mode !== 'sprout') lines.push([`힌트 ${hints}번`, -hints * 20]);
     const tb = ctx.timeBonus(); if (tb) lines.push(['시간 보너스', tb]);
-    ctx.done({ score: Math.max(0, lines.reduce((n, l) => n + l[1], 0)), lines, share: `단어 ${found.length}개` });
+    ctx.done({ score: Math.max(0, lines.reduce((n, l) => n + l[1], 0)), lines, share: `단어 ${found.length}개`, golden: found.filter(w => P.golden.includes(w)).length });
   };
   drawCur(); draw();
 };
@@ -473,6 +536,11 @@ function finish(idx, real, res) {
     }
     if (res.treasure) { coins += 50; notes.push('보물 상자를 열었어요! 코인 50'); }
     S.coins += coins; save();
+    if (me || S.account) {
+      const job = { p_day: t, p_island: idx, p_score: Math.min(1000, Math.max(0, Math.round(res.score))), p_treasure: !!res.treasure, p_golden: res.golden || 0 };
+      S.pending = (S.pending || []).filter(j => j.p_day !== t).concat([job]); save();
+      flushPending();
+    }
   }
   const share = `퍼즐라고 ${isl.name}\n${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${res.score}점 · ${res.share || ''}\n연속 ${S.streak}일`;
   app.innerHTML = `
@@ -488,8 +556,10 @@ function finish(idx, real, res) {
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">가족에게 보낼 결과 (정답은 숨겨져요)</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn line" id="copy">결과 복사</button><button class="btn main" data-go="home">홈으로</button></div>
+    ${real ? saveCard('오늘 기록, 잃어버리지 않게 저장할까요?') : ''}
     <button class="btn line" data-go="rewards">보상함 보기</button>
     ${plusBanner('놓친 섬도 다시 풀고 싶다면', '퍼즐라고 플러스로 지난 섬 다시 풀기')}<div style="height:16px"></div></div>`;
+  bindLogin();
   app.querySelector('#copy').onclick = async e => { try { await navigator.clipboard.writeText(share); e.target.textContent = '복사했어요'; } catch (err) { e.target.textContent = '복사가 막혔어요'; } };
   bindNav();
   window.scrollTo(0, 0);
@@ -513,20 +583,78 @@ function renderRewards() {
     <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
   app.innerHTML = `<div class="top"><div><h1 style="margin:0;font-size:28px">보상함</h1></div><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
     <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${body}
-    <button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button></div>
+    ${me ? '' : `<button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button>`}</div>
     ${tabsNav('rewards')}`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
   app.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
     const p = +b.dataset.p, id = b.dataset.buy; if (S.coins < p) return;
     S.coins -= p; if (id === 'hint') S.hints++; if (id === 'shield') S.shields++; if (id === 'hat') S.hat = true;
-    save(); toast(id === 'hint' ? `힌트를 샀어요. 보유 ${S.hints}개` : id === 'shield' ? '방파제를 샀어요' : '모자를 샀어요'); renderRewards();
+    save(); sync('pz_buy', { p_item: id }); toast(id === 'hint' ? `힌트를 샀어요. 보유 ${S.hints}개` : id === 'shield' ? '방파제를 샀어요' : '모자를 샀어요'); renderRewards();
   });
   app.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => {
     const kind = b.dataset.ad;
     Ads.showRewarded(kind, () => { if (kind === 'hint') S.hints++; else if (S.shields < 2) S.shields++; save(); toast(kind === 'hint' ? '힌트 1개를 받았어요' : '방파제를 받았어요'); renderRewards(); });
   });
-  app.querySelector('#reset').onclick = () => { if (resetArm) { S = Object.assign(fresh(), { age: S.age }); save(); resetArm = false; toast('기록을 지웠어요'); } else resetArm = true; renderRewards(); };
+  if (app.querySelector('#reset')) app.querySelector('#reset').onclick = () => { if (resetArm) { S = Object.assign(fresh(), { age: S.age }); save(); resetArm = false; toast('기록을 지웠어요'); } else resetArm = true; renderRewards(); };
   bindNav();
+}
+
+/* 내 계정: 손님이면 저장 안내, 로그인했으면 닉네임·로그아웃·계정 삭제 */
+let delArm = false;
+function renderAccount() {
+  view = 'account';
+  const pname = { kakao: '카카오', google: '구글' }[me?.provider] || '';
+  let body;
+  if (me) body = `
+    <section class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div style="font-size:13px;color:var(--muted)">${pname ? `${pname} 계정으로 저장 중` : '계정으로 저장 중'}</div>
+      <label for="nick" style="font-weight:700">랭킹에 보이는 이름</label>
+      <input id="nick" class="field" maxlength="12" value="${esc(me.nickname || '')}" autocomplete="nickname" style="font-size:20px">
+      <button class="btn main" id="nickOk">이름 바꾸기</button>
+      <p class="note" style="margin:0">실명 대신 별명을 써 주세요. 1~12글자.</p></section>
+    <section class="card list" style="padding:2px 16px">
+      <div style="justify-content:space-between"><span>연속 출석</span><b>${S.streak}일 (최고 ${S.best}일)</b></div>
+      <div style="justify-content:space-between"><span>코인</span><b>${S.coins}</b></div>
+      <div style="justify-content:space-between"><span>모은 별</span><b>${S.stars}</b></div></section>
+    <p class="note" style="margin:0">기록은 서버에 저장돼요. 다른 폰이나 컴퓨터에서 같은 계정으로 들어오면 그대로 이어져요.</p>
+    <button class="btn line" id="logout">로그아웃</button>
+    <button class="btn" id="del" style="color:var(--bad);font-size:14px;font-weight:500;min-height:44px">${delArm ? '한 번 더 누르면 계정과 모든 기록이 지워져요' : '계정 삭제'}</button>`;
+  else if (!canAccount()) body = `
+    <section class="card" style="display:flex;flex-direction:column;gap:8px">
+      <b style="font-size:17px">계정 저장은 만 14세부터 할 수 있어요</b>
+      <p style="margin:0;font-size:14px">14세 미만은 보호자 동의가 필요해서, 지금은 이 기기에만 저장돼요. 보호자와 함께하는 가족 계정은 준비 중이에요.</p>
+      <button class="btn line" id="reAge" style="min-height:44px;font-size:14px">태어난 해 다시 고르기</button></section>`;
+  else body = `
+    <section class="card" style="display:flex;flex-direction:column;gap:12px">
+      <b style="font-size:18px">기록을 계정에 저장해요</b>
+      <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7">
+        <li>폰을 바꾸거나 브라우저 기록을 지워도 이어져요</li>
+        <li>연속 ${S.streak}일, 코인 ${S.coins}개, 별 ${S.stars}개를 그대로 옮겨요</li>
+        <li>이번 주 전체 랭킹에 이름이 올라가요</li></ul>
+      ${loginButtons()}
+      <p class="note" style="margin:0">로그인하면 이름(별명)과 계정 식별값, 게임 기록만 저장해요. <a href="privacy.html">개인정보처리방침</a></p></section>
+    <p class="note" style="margin:0">로그인 없이도 계속 즐길 수 있어요. 대신 기록은 이 기기에만 남아요.</p>`;
+  app.innerHTML = `<div class="top"><button class="iconbtn" data-go="home" aria-label="홈으로">${ICON.back}</button><h1 style="margin:0;font-size:24px">${me ? '내 계정' : '기록 저장하기'}</h1><span style="width:44px"></span></div>
+  <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px">${body}</div>`;
+  bindNav(); bindLogin();
+  const $ = q => app.querySelector(q);
+  if ($('#reAge')) $('#reAge').onclick = () => renderAgeGate();
+  if ($('#nickOk')) $('#nickOk').onclick = async () => {
+    const v = $('#nick').value.trim().replace(/\s+/g, ' ');
+    if (!v || v.length > 12) return toast('이름은 1~12글자로 써 주세요');
+    try { applyServer(await Cloud.call('pz_set_nickname', { p_name: v })); toast('이름을 바꿨어요'); } catch (e) { toast('이름을 바꾸지 못했어요'); }
+  };
+  if ($('#logout')) $('#logout').onclick = async () => {
+    try { await Cloud.signOut(); } catch (e) { }
+    me = null; resetLocal(); toast('로그아웃했어요. 이 기기의 기록은 비웠어요'); go('home');
+  };
+  if ($('#del')) $('#del').onclick = async () => {
+    if (!delArm) { delArm = true; return renderAccount(); }
+    delArm = false;
+    try { await Cloud.call('pz_delete_account'); } catch (e) { return toast('계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요'); }
+    try { await Cloud.signOut(); } catch (e) { }
+    me = null; resetLocal(); toast('계정과 기록을 모두 지웠어요'); go('home');
+  };
 }
 
 /* 퍼즐라고 플러스 소개 (결제는 Google Play 출시 때 연결) */
@@ -582,13 +710,13 @@ function renderAgeGate() {
     <p class="note" style="margin:0 0 24px">태어난 해는 저장하지 않아요. 이 기기에 연령대만 기억해요.</p></div>`;
   const sel = app.querySelector('#birthYear'), ok = app.querySelector('#ageOk');
   sel.onchange = () => { ok.disabled = !sel.value; };
-  const done = band => {
+  const done = (band, acct = false) => {
     const first = !S.age;
-    S.age = { band, at: today() };
+    S.age = { band, acct, at: today() };
     if (first && band === 'child' && !S.plays) S.mode = 'sprout';
     save(); go('home');
   };
-  ok.onclick = () => { if (sel.value) done(ageBandOf(+sel.value)); };
+  ok.onclick = () => { if (sel.value) done(ageBandOf(+sel.value), new Date().getFullYear() - +sel.value - 1 >= 14); };
   app.querySelector('#ageSkip').onclick = () => done('child');
 }
 
@@ -605,15 +733,33 @@ function renderRanking() {
     <div class="seg" role="tablist">${MODES.map(m => `<button role="tab" aria-selected="${rankTab === m.id}" data-r="${m.id}">${m.name}</button>`).join('')}</div>
     <section class="card list" style="padding:2px 16px">${list.map(([n, s], i) => `<div style="${n === '나' ? 'background:#FFE3B0;margin:0 -16px;padding:12px 16px' : ''}"><b style="width:20px;color:${i === 0 ? 'var(--gold)' : 'var(--muted)'}">${i + 1}</b><span class="dot" style="background:${['#F2A23A', '#7FC8D0', '#3DBFA0', '#F3E4C6'][i] || '#F3E4C6'};font-family:Jua;font-size:16px">${esc(n[0])}</span><b style="flex:1">${esc(n)}</b><span>별 ${s}</span></div>`).join('')}</section>
     <p class="note" style="margin:-6px 0 0">가족 기록은 예시예요. 실제 친구 연결은 앱 버전에서 만들어요.</p>
+    ${Cloud.enabled ? `<div class="sec" style="margin:4px 0 -4px"><h2>이번 주 전체 랭킹</h2><span>서버가 확인한 기록만</span></div>
+    <section class="card list" id="worldRank" style="padding:2px 16px"><div class="note" style="padding:12px 0">불러오는 중이에요</div></section>
+    ${me ? '' : canAccount() ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><b>로그인하면 내 이름도 랭킹에 올라가요</b>${loginButtons()}</section>` : ''}` : ''}
     <section class="card" style="background:var(--mintbg)"><div class="row" style="justify-content:space-between;font-weight:700;font-size:14px"><span>함께 목표: 모두 주 5일 완료</span><span style="color:var(--teal)">${Object.keys(S.log).filter(d => d >= monday).length} / 5일</span></div>
       <div class="bar" style="background:#fff;margin-top:8px"><div style="width:${Math.min(100, Object.keys(S.log).filter(d => d >= monday).length * 20)}%"></div></div><div style="font-size:12px;margin-top:6px">성공하면 가족 모두 코인 50을 받아요 (${donePeople}명)</div></section>
     <button class="btn line" id="invite" style="border-style:dashed">친구 코드 복사 · PZL-7K2Q</button>
     ${plusBanner('진짜 가족 리그 만들기', '플러스로 가족 6명 프로필과 실시간 랭킹')}<div style="height:16px"></div></div>
   ${tabsNav('ranking')}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rankTab = b.dataset.r; renderRanking(); });
+  bindLogin();
+  if (Cloud.enabled) {
+    const want = rankTab;
+    Cloud.call('pz_week_rank', { p_mode: want }).then(r => {
+      const box = app.querySelector('#worldRank'); if (!box || view !== 'ranking' || rankTab !== want) return;
+      const rows = (r.top || []).slice();
+      if (r.me && !rows.some(x => x.me)) rows.push(Object.assign({ gap: true }, r.me));
+      box.innerHTML = rows.length ? rows.map(x => `<div style="${x.me ? 'background:#FFE3B0;margin:0 -16px;padding:12px 16px' : ''}${x.gap ? ';border-top:2px dashed var(--line)' : ''}"><b style="width:28px;color:${x.rank === 1 ? 'var(--gold)' : 'var(--muted)'}">${+x.rank}</b><b style="flex:1">${esc(x.name)}${x.me ? ' (나)' : ''}</b><span>별 ${+x.stars}</span></div>`).join('')
+        : '<div class="note" style="padding:12px 0">이번 주 이 난이도 기록이 아직 없어요. 첫 번째가 되어 보세요!</div>';
+    }).catch(() => { const box = app.querySelector('#worldRank'); if (box) box.innerHTML = '<div class="note" style="padding:12px 0">랭킹을 불러오지 못했어요</div>'; });
+  }
   app.querySelector('#invite').onclick = async e => { try { await navigator.clipboard.writeText('퍼즐라고 친구 코드 PZL-7K2Q'); toast('친구 코드를 복사했어요'); } catch (err) { toast('복사가 막혔어요. 코드: PZL-7K2Q'); } };
   bindNav();
 }
 
 if (S.age) renderHome(); else renderAgeGate();
+if (Cloud.enabled) Cloud.onAuth((ev, u) => {
+  if (u && !me) connect(u);
+  if (ev === 'SIGNED_OUT' && me) { me = null; resetLocal(); refresh(); }
+});
 }
