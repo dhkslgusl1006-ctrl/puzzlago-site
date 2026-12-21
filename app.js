@@ -783,6 +783,20 @@ function renderRanking() {
 }
 
 if (S.age) renderHome(); else renderAgeGate();
+// 안드로이드 앱: 뒤로 버튼(또는 뒤로 가기 몸짓)
+// 화면을 바꿔 그리는 방식이라 웹뷰에 '뒤로' 기록이 없어서, 그냥 두면 버튼이 아무 일도 하지 않아요.
+// 홈이 아닌 화면에서는 홈으로, 홈(또는 첫 연령 확인)에서는 2초 안에 한 번 더 누르면 앱을 닫아요.
+(() => {
+  const A = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (!A) return;
+  let armed = 0;
+  A.addListener('backButton', () => {
+    if (view !== 'home' && !(view === 'age' && !S.age)) { armed = 0; go('home'); return; }
+    if (Date.now() - armed < 2000) { A.exitApp(); return; }
+    armed = Date.now();
+    toast('뒤로 버튼을 한 번 더 누르면 종료돼요');
+  });
+})();
 if (Cloud.enabled) Cloud.onAuth((ev, u) => {
   if (u && !me) connect(u);
   if (ev === 'SIGNED_OUT' && me) { me = null; resetLocal(); refresh(); }
