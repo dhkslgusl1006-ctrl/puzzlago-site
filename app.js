@@ -673,15 +673,19 @@ function treasure(ctx) {
   run();
 }
 
-/* 보내기: 휴대폰의 공유 창(카카오톡, 문자 등)을 열고, 없으면 복사해요 */
+/* 보내기: 휴대폰과 태블릿은 공유 창(카카오톡, 문자 등)을 열고, 컴퓨터는 바로 복사해요.
+   컴퓨터의 공유 창에는 카카오톡이 나오지 않아서 열지 않아요. */
 const SITE = 'https://puzzlago.com/';
+// 아이패드는 자신을 맥으로 알려서 터치 여부로 구분해요
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const canShare = () => !!window.Capacitor?.isNativePlatform?.() || (isPhone() && !!navigator.share);
 async function sendText(text) {
   const cap = window.Capacitor, native = cap?.isNativePlatform?.() && cap.Plugins?.Share;
   try {
     if (native) { await native.share({ text, dialogTitle: '어디로 보낼까요?' }); return; }
-    if (navigator.share) { await navigator.share({ text }); return; }
+    if (canShare()) { await navigator.share({ text }); return; }
   } catch (e) { if (native || e?.name === 'AbortError') return; } // 보내지 않고 닫은 경우
-  try { await navigator.clipboard.writeText(text); toast('복사했어요. 대화방에 붙여 넣어 보내요'); } catch (e) { toast('복사가 막혔어요. 글을 길게 눌러 복사해 주세요'); }
+  try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡 대화방에 붙여 넣어 보내요'); } catch (e) { toast('복사가 막혔어요. 글을 직접 선택해 복사해 주세요'); }
 }
 
 /* 이어달리기: 다섯 섬의 문제를 섞어 하트 3개가 다 떨어질 때까지 풀어요
@@ -793,7 +797,7 @@ function endRun(answer) {
     <div style="font-size:14px;color:var(--muted)">${run.target ? `친구 ${run.target}문제 · ` : ''}내 최고 기록 ${Math.max(old, run.ok)}문제${record && vs ? ' (새 기록!)' : ''}</div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px;padding-bottom:28px">
     <section class="card" style="font-size:14px">마지막 문제 정답: <b>${esc(answer)}</b></section>
-    <button class="btn gold" id="duelSend">친구에게 도전장 보내기</button>
+    <button class="btn gold" id="duelSend">${canShare() ? '친구에게 도전장 보내기' : '친구에게 보낼 도전장 복사'}</button>
     <p class="note" style="margin:-4px 0 0">링크를 받은 친구는 똑같은 문제에 도전해요.</p>
     <div class="grid g2"><button class="btn main" id="again">다시 달리기</button><button class="btn line" data-go="home">홈으로</button></div>
     ${S.log[today()] ? '' : '<p class="note" style="margin:0">오늘의 섬이 아직 남아 있어요. 별과 코인은 홈에서 받아요.</p>'}</div>`;
@@ -845,7 +849,7 @@ function finish(idx, real, res, day = today()) {
       : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">친구나 가족에게 보낼 결과 (정답은 숨겨져요)</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
-    <div class="grid g2"><button class="btn main" id="share">결과 보내기</button><button class="btn line" data-go="home">홈으로</button></div>
+    <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
     ${runCard('더 풀고 싶다면')}
     ${real ? saveCard('오늘 기록, 잃어버리지 않게 저장할까요?') : ''}
     <button class="btn line" data-go="rewards">보상함 보기</button>
