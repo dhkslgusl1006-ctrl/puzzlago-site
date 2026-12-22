@@ -28,12 +28,12 @@ const ICON = {
 };
 
 const ISLANDS = [
-  { id: 'hive', day: '월', name: '알파벳 벌집섬', short: '벌집', title: '7글자로 단어 만들기', desc: '가운데 글자를 꼭 넣어 영어 단어를 최대한 많이 찾아요. 7글자를 모두 쓰면 황금 단어!' },
-  { id: 'jamo', day: '화', name: '자모 공방섬', short: '자모', title: '자음과 모음 조립하기', desc: '한글 자음과 모음 블록을 순서대로 눌러 힌트에 맞는 낱말을 완성해요.' },
-  { id: 'cipher', day: '수', name: '도형 암호섬', short: '암호', title: '도형 속 숫자로 암호 풀기', desc: '도형마다 숨은 규칙으로 물음표 숫자를 찾고, 위에서부터 읽어 자물쇠를 열어요.' },
-  { id: 'scale', day: '목', name: '숫자 저울섬', short: '저울', title: '저울로 무게 추리하기', desc: '저울이 알려주는 식을 보고 과일 하나의 무게를 맞혀요.' },
-  { id: 'chosung', day: '금', name: '초성 탐정섬', short: '초성', title: '초성과 단서로 범인 단어 찾기', desc: '단서를 적게 볼수록 높은 점수! 초성에 맞는 낱말을 입력해요.' },
-  { id: 'emoji', day: '토', name: '이모지 번역섬', short: '이모지', title: '그림 문자를 말로 바꾸기', desc: '이모지 조합이 뜻하는 속담이나 영어 단어를 골라요.' },
+  { id: 'hive', day: '월', name: '알파벳 벌집섬', short: '벌집', title: '7글자로 단어 만들기', desc: '가운데 글자를 넣어 영어 단어를 찾아요. 뜻풀이를 보고 열쇠 단어를 맞히면 바로 통과!' },
+  { id: 'jamo', day: '화', name: '자모 공방섬', short: '자모', title: '자음과 모음 조립하기', desc: '과학, 역사, 경제, 철학의 개념을 풀이만 보고 떠올려 자음과 모음으로 조립해요.' },
+  { id: 'cipher', day: '수', name: '도형 암호섬', short: '암호', title: '숨은 규칙으로 암호 풀기', desc: '도형, 약속 연산, 수열에 숨은 규칙을 찾아 물음표의 수로 자물쇠를 열어요.' },
+  { id: 'scale', day: '목', name: '숫자 저울섬', short: '저울', title: '저울로 무게 추리하기', desc: '여러 저울을 견주어 과일의 무게를 추리해요. 식을 더하고 빼면 길이 보여요.' },
+  { id: 'chosung', day: '금', name: '초성 탐정섬', short: '초성', title: '초성과 단서로 범인 단어 찾기', desc: '인물, 작품, 사건, 고사성어를 초성과 단서로 추리해요. 단서를 적게 볼수록 높은 점수!' },
+  { id: 'emoji', day: '토', name: '이모지 번역섬', short: '이모지', title: '그림 문자를 말로 바꾸기', desc: '이모지가 뜻하는 고사성어, 영어 관용구, 유명한 개념을 골라요.' },
   { id: 'treasure', day: '일', name: '보물 지도섬', short: '보물', title: '미니 퍼즐 5개 연속 풀기', desc: '한 주 동안 만난 섬의 미니 퍼즐을 이어 풀고 보물 상자를 열어요.' }
 ];
 const G = 'stroke="#1D2B2E" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round"';
@@ -49,7 +49,7 @@ const EMBLEM = [
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
 const plusOk = () => S.age && S.age.band !== 'child';
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 다시 풀기, 가족 6명, 광고 없음') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
-const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '가족' }, { id: 'forest', name: '숲', who: '두뇌 트레이닝' }];
+const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '성인' }, { id: 'forest', name: '숲', who: '성인 심화' }];
 /* 난이도 단계
    - 섬마다 푼 횟수(연습 포함)가 곧 단계예요. 1단계는 가장 쉬운 문제로 시작해요.
    - RAMP번 풀면 그 모드에서 가장 어려운 구간에 닿아요. 숲 모드는 중간부터, 새싹 모드는 중간까지만 올라가요.
@@ -245,7 +245,7 @@ function startPlay(idx) {
   const t = today(), real = idx === weekIdx(t) && !S.log[t];
   const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = dayNum(t) * 7 + idx + level * 7919;
   const threeRounds = real && isl.id !== 'treasure', saved = threeRounds ? savedCourse(t, idx, mode) : null;
-  const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 300 : 180) : 0;
+  const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
   let left = saved && limit ? saved.left : limit;
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
@@ -340,6 +340,8 @@ const pick = (ctx, arr, diff) => {
   ctx.made = key(sorted[i]);
   return sorted[i];
 };
+// 새싹 모드는 어린이 문제(content/easy), 나무·숲 모드는 성인 문제(content)를 써요
+const kid = ctx => ctx.mode === 'sprout';
 // 단계(0~1)에 따라 a에서 b까지 커지는 정수
 const lerpI = (t, a, b) => Math.round(a + (b - a) * Math.min(1, Math.max(0, t)));
 const jamoCost = w => split(w).reduce((n, j) => n + 1 + ('ㄲㄸㅃㅆㅉㅘㅙㅚㅝㅞㅟㅢㅒㅖㅑㅕㅛㅠ'.includes(j) ? 1 : 0), 0) + [...w].filter(ch => (ch.charCodeAt(0) - 0xAC00) % 28 > 0).length;
@@ -358,17 +360,21 @@ const HIVES = window.PZ_DATA?.hives || [
   { c: 'O', o: 'RSTHEN', golden: ['THRONES', 'HORNETS', 'SHORTEN'], w: 'HORSE SHORT STONE NOTE TONE NOSE HOSE ROSE SORE STORE SNORE HERO HORN THORN NORTH OTHER THOSE SHOE SHOT ONSET HONEST HORNET THRONE TORN SNOT HOST POST NEST ROOT SOON NOON TOOTH SOOTH THRONES HORNETS SHORTEN HOT NOT ONE TOE ROT SON TON NOR ORE HOE' }
 ];
 MOD.hive = ctx => {
-  const minLen = ctx.mode === 'sprout' ? 3 : 4;
+  const minLen = kid(ctx) ? 3 : 5;
   const fits = P => { const st = new Set(P.c + P.o); return P.w.split(' ').filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => st.has(ch))).length; };
   const P = pick(ctx, HIVES, P => -fits(P)), set = new Set((P.c + P.o).split(''));
   const words = [...new Set(P.w.split(' '))].filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => set.has(ch)));
+  // 열쇠 단어: 7글자를 모두 쓰는 단어 하나를 뜻풀이로 알려 줘요. 맞히면 목표 수를 채우지 않아도 통과예요
+  const keys = window.PZ_DATA?.hiveKeys || {}, key = kid(ctx) ? '' : P.golden.find(g => keys[g]) || '';
   let outer = P.o.split(''), cur = '', found = [], hints = 0;
+  const passed = () => found.length >= ctx.goal || (!!key && found.includes(key));
   ctx.el.innerHTML = `
     <section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b id="cnt"></b><span style="color:var(--muted)">점수 <b id="sc" style="color:var(--ink)"></b></span></div>
       <div class="bar" style="margin-top:8px"><div id="pg"></div></div><div class="row" id="chips" style="flex-wrap:wrap;margin-top:10px;min-height:26px"></div></section>
+    ${key ? `<section class="card" style="padding:10px 16px;background:var(--mintbg)"><div style="font-size:12px;color:var(--muted)">열쇠 단어 · ${key.length}글자, 7글자를 모두 써요</div><b style="font-size:16px">${esc(keys[key])}</b></section>` : ''}
     <div><div class="big" id="cur" aria-live="polite"></div><div class="msg info" id="msg" aria-live="polite">단어를 만들어 확인을 눌러요</div></div>
     <div class="hive" id="hive"></div>
-    <div class="note">주황 칸 글자 ${P.c}를 꼭 넣어 ${minLen}글자 이상${ctx.goal ? ` · <b style="color:var(--ink)">${ctx.goal}개 찾으면 다음으로</b>` : ''}</div>
+    <div class="note">주황 칸 글자 ${P.c}를 꼭 넣어 ${minLen}글자 이상${ctx.goal ? ` · <b style="color:var(--ink)">${ctx.goal}개${key ? ' 또는 열쇠 단어를' : ''} 찾으면 다음으로</b>` : ''}</div>
     <div class="grid g3"><button class="btn line" id="del">지우기</button><button class="btn line" id="shuf" aria-label="글자 섞기">${ICON.shuffle}</button><button class="btn main" id="ok">확인</button></div>
     <button class="btn mint" id="end">${ctx.goal ? '' : '연습 마치기'}</button>
     ${ctx.goal ? '<button class="btn ghost" id="skip">어려우면 찾은 만큼만 하고 넘어가기</button>' : ''}`;
@@ -379,7 +385,7 @@ MOD.hive = ctx => {
   // 3문제 이어 풀기: 다른 섬과 같은 기준(정답 100, 힌트 없이 30)에, 더 찾은 단어와 황금 단어를 더해요
   const roundScore = () => {
     const n = found.length, gold = found.filter(w => P.golden.includes(w)).length;
-    const base = Math.round(100 * Math.min(1, n / ctx.goal)), clean = n >= ctx.goal && !hints ? 30 : 0;
+    const base = passed() ? 100 : Math.round(100 * n / ctx.goal), clean = passed() && !hints ? 30 : 0;
     const extra = Math.min(30, Math.max(0, n - ctx.goal) * 5) + gold * 20, hp = ctx.mode === 'sprout' ? 0 : hints * 20;
     return { score: Math.max(0, base + clean + extra - hp), lines: [], golden: gold, clean: !!clean };
   };
@@ -389,12 +395,12 @@ MOD.hive = ctx => {
     const goal = ctx.goal || words.length;
     $('#cnt').textContent = `찾은 단어 ${found.length} / ${goal}`;
     $('#sc').textContent = ctx.goal ? roundScore().score : Math.max(0, pts() - (ctx.mode === 'sprout' ? 0 : hints * 20));
-    $('#pg').style.width = Math.min(100, Math.round(found.length / goal * 100)) + '%';
+    $('#pg').style.width = ctx.goal && passed() ? '100%' : Math.min(100, Math.round(found.length / goal * 100)) + '%';
     $('#chips').innerHTML = found.length ? found.map(w => `<span class="chip ${P.golden.includes(w) ? 'gold' : ''}">${w}</span>`).join('') : '<span class="note">아직 찾은 단어가 없어요</span>';
-    $('#end').disabled = found.length < (ctx.goal || 1);
+    $('#end').disabled = ctx.goal ? !passed() : !found.length;
     if (ctx.goal) {
-      $('#end').textContent = found.length < ctx.goal ? `${ctx.goal - found.length}개 더 찾아요` : ctx.nextLabel;
-      $('#skip').style.display = found.length && found.length < ctx.goal ? '' : 'none';
+      $('#end').textContent = !passed() ? `${ctx.goal - found.length}개 더 찾아요` : ctx.nextLabel;
+      $('#skip').style.display = found.length && !passed() ? '' : 'none';
     }
   };
   const drawCur = () => { $('#cur').textContent = cur || ' '; };
@@ -408,7 +414,7 @@ MOD.hive = ctx => {
     if (!words.includes(w)) return say('단어 목록에 없어요', 'bad');
     found.push(w); cur = '';
     const g = P.golden.includes(w);
-    say(ctx.goal ? (g ? '황금 단어! +20점' : found.length === ctx.goal ? '목표를 채웠어요!' : '좋아요!') : g ? `황금 단어! +${w.length * 10 + 50}점` : `좋아요! +${w.length * 10}점`, g ? 'gold' : 'good'); drawCur(); draw();
+    say(ctx.goal ? (w === key ? '열쇠 단어를 풀었어요! +20점' : g ? '황금 단어! +20점' : found.length === ctx.goal ? '목표를 채웠어요!' : '좋아요!') : g ? `황금 단어! +${w.length * 10 + 50}점` : `좋아요! +${w.length * 10}점`, g ? 'gold' : 'good'); drawCur(); draw();
   };
   let lastHint = '';
   const hinted = new Set();
@@ -446,20 +452,20 @@ const compose = seq => {
   }
   return out;
 };
-const JAMO_WORDS = window.PZ_DATA?.jamo || [
+const JAMO_WORDS = window.PZ_DATA?.easy?.jamo || [
   { w: '사과', h: '빨갛고 동그란 과일' }, { w: '바나나', h: '노랗고 길쭉한 과일' }, { w: '고양이', h: '야옹 하고 우는 동물' }, { w: '무지개', h: '비 온 뒤 하늘에 뜨는 일곱 빛깔' },
   { w: '비행기', h: '하늘을 나는 탈것' }, { w: '강아지', h: '멍멍 하고 짖는 동물' }, { w: '연필', h: '글씨를 쓰고 지우개로 지워요' }, { w: '토끼', h: '귀가 길고 깡충깡충 뛰어요' },
   { w: '수박', h: '여름에 먹는 줄무늬 과일' }, { w: '눈사람', h: '겨울에 눈을 굴려 만들어요' }, { w: '도서관', h: '책을 빌리는 곳' }, { w: '해바라기', h: '해를 따라 고개를 돌리는 꽃' }
 ];
 MOD.jamo = (ctx, mini) => {
-  const pool = ctx.mode === 'sprout' ? JAMO_WORDS.filter(x => x.w.length <= 2) : ctx.mode === 'forest' ? JAMO_WORDS.filter(x => x.w.length >= 3) : JAMO_WORDS;
-  const P = pick(ctx, pool, x => jamoCost(x.w)), ans = split(P.w);
+  const pool = kid(ctx) ? JAMO_WORDS.filter(x => x.w.length <= 2) : window.PZ_DATA?.jamo || JAMO_WORDS;
+  const P = pick(ctx, pool, x => (x.d || 0) * 1000 + jamoCost(x.w)), ans = split(P.w);
   ctx.answer = P.w;
-  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 1, 3));
+  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 2, 5));
   const tiles = shuffle(ans.concat(decoy).map((j, i) => ({ j, i })), ctx.rng);
   let seq = [], wrong = 0, hints = 0, solved = false;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
-  host.innerHTML = `<section class="card"><div style="font-size:12px;color:var(--muted)">힌트</div><div class="jua" style="font-size:22px">${esc(P.h)}</div><div class="note" style="text-align:left">${P.w.length}글자 낱말 · 블록 ${ans.length}개를 써요</div></section>
+  host.innerHTML = `<section class="card"><div style="font-size:12px;color:var(--muted)">${kid(ctx) ? '힌트' : '무엇을 말할까요?'}</div><div class="jua" style="font-size:${kid(ctx) ? 22 : 20}px;line-height:1.4">${esc(P.h)}</div><div class="note" style="text-align:left">${P.w.length}글자 낱말 · 블록 ${ans.length}개를 써요</div></section>
     <div class="row" id="out" style="justify-content:center"></div><div class="msg info" id="msg" aria-live="polite">블록을 순서대로 눌러 낱말을 만들어요</div>
     <div class="grid" id="tiles" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
     <div class="grid g2"><button class="btn line" id="del">지우기</button><button class="btn main" id="ok">확인</button></div>`;
@@ -490,16 +496,51 @@ MOD.jamo = (ctx, mini) => {
 /* 수: 도형 암호섬 */
 const SHAPES = { 3: { n: '삼각형', fill: '#7FC8D0' }, 4: { n: '사각형', fill: '#F2A23A' }, 5: { n: '오각형', fill: '#F2A23A' }, 6: { n: '육각형', fill: '#3DBFA0' } };
 const poly = (k, r = 28, cx = 32, cy = 34) => Array.from({ length: k }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / k + (k === 4 ? Math.PI / 4 : 0); return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
+// 성인 문제: puzzles.js 가 만든 규칙 추리. 맞히면 규칙을 풀어 보여 줘요
+const freshGen = (ctx, make) => {
+  let x = make();
+  for (let n = 0; n < 30 && ctx.seen?.includes(genKey(x)); n++) x = make();
+  ctx.made = genKey(x);
+  return x;
+};
+const genKey = x => JSON.stringify([x.kind, x.rows || x.shown || x.eqs, x.q || 0]);
+const ruleCard = (title, text) => `<section class="card" style="padding:10px 16px;background:var(--mintbg)"><div style="font-size:12px;color:var(--muted)">${title}</div><b style="font-size:15px">${esc(text)}</b></section>`;
+const appendRule = (host, title, text) => host.insertAdjacentHTML('beforeend', ruleCard(title, text));
+const triangle = (v, mid) => `<svg viewBox="0 0 150 128" style="width:100%;max-width:150px" role="img" aria-label="위 ${v[0]}, 왼쪽 ${v[1]}, 오른쪽 ${v[2]}, 가운데 ${mid}"><polygon points="75,20 20,110 130,110" fill="${mid === '?' ? '#F2A23A' : '#7FC8D0'}" stroke="#12363D" stroke-width="2.4" stroke-linejoin="round"/>
+  ${[[75, 18], [20, 108], [130, 108]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="16" fill="#FFFEF9" stroke="#12363D" stroke-width="2.4"/><text x="${x}" y="${y + 7}" text-anchor="middle" font-family="Jua" font-size="20" fill="#12363D">${v[i]}</text>`).join('')}
+  <text x="75" y="92" text-anchor="middle" font-family="Jua" font-size="28" fill="#12363D" ${mid === '?' ? 'class="q"' : ''}>${mid}</text></svg>`;
+const ruleCipher = (ctx, mini) => {
+  const turn = ctx.isRun || mini ? null : (ctx.level || 0) + (ctx.round || 0);
+  const P = freshGen(ctx, () => window.PZ_GEN.cipher(ctx.rng, ctx.t || 0, turn)), ans = String(P.ans);
+  ctx.answer = `${ans} (${P.rule})`;
+  const eq = (v, res) => `<div class="eq" style="min-height:52px"><span>${v[0]} ◎ ${v[1]}</span><span>=</span><span ${res === '?' ? 'class="q" style="color:var(--gold)"' : ''}>${res}</span></div>`;
+  const view = {
+    figure: () => ['가운데 수는 어떻게 만들어질까요?', '꼭짓점의 세 수에 모두 같은 규칙이 숨어 있어요', `<section class="card grid g2" style="padding:12px;justify-items:center">${P.rows.map((v, i) => triangle(v, i < P.vals.length ? P.vals[i] : '?')).join('')}</section>`],
+    operation: () => ['◎ 는 어떤 계산일까요?', '네 식에 모두 맞는 약속을 찾아요', `<div class="grid g2">${P.vals.map((x, i) => eq(P.rows[i], x)).join('')}</div>${eq(P.rows[P.rows.length - 1], '?')}`],
+    sequence: () => ['다음에 올 수는 무엇일까요?', '수가 늘어선 규칙을 찾아요', `<section class="card" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${P.shown.concat('?').map(x => `<span class="slot ${x === '?' ? 'on q' : 'fill'}" style="width:auto;min-width:52px;height:52px;padding:0 10px;font-size:24px">${x}</span>`).join('')}</section>`]
+  }[P.kind]();
+  const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div class="jua" style="font-size:20px">${view[0]}</div><div style="font-size:13px">${view[1]}</div></section>${view[2]}`;
+  ctx.el.appendChild(host);
+  let wrong = 0, hints = 0, solved = false;
+  const kp = keypad(ctx, ans.length, c => {
+    if (c === ans) { solved = true; host.querySelector('.q').textContent = ans; appendRule(host, '숨은 규칙', P.rule); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: '규칙 추리' })); return true; }
+    wrong++; ctx.onWrong?.(); return '아니에요. 그 규칙이 모든 예에 맞는지 확인해 보세요';
+  }, '자물쇠 열기');
+  // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
+  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
+};
 MOD.cipher = (ctx, mini) => {
-  // 쉬운 단계: 덧셈, 두 자리, 삼각형·사각형, 작은 숫자 → 어려운 단계: 곱셈, 네 자리(숲), 육각형까지, 1~9
-  const t = ctx.t || 0, plus = ctx.mode === 'sprout' || t < 0.3;
-  const n = Math.min(mini ? 3 : 4, ctx.mode === 'forest' ? lerpI(t, 2, 4) : lerpI(t, 2, 3));
+  if (!kid(ctx)) return ruleCipher(ctx, mini);
+  // 어린이 문제: 꼭짓점 수에 안쪽 숫자를 더해요
+  const t = ctx.t || 0;
+  const n = lerpI(t, 2, 3);
   const kMax = lerpI(t, 4, 6), dMax = lerpI(t, 3, 9);
-  const rows = freshOf(ctx, () => Array.from({ length: n }, () => { const k = 3 + Math.floor(ctx.rng() * (kMax - 2)), d = 1 + Math.floor(ctx.rng() * dMax); return { k, d, v: plus ? k + d : k * d }; }));
+  const rows = freshOf(ctx, () => Array.from({ length: n }, () => { const k = 3 + Math.floor(ctx.rng() * (kMax - 2)), d = 1 + Math.floor(ctx.rng() * dMax); return { k, d, v: k + d }; }));
   const code = rows.map(r => r.d).join('');
   ctx.answer = code;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
-  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">자물쇠 규칙</div><div class="jua" style="font-size:20px">꼭짓점 수 ${plus ? '+' : '×'} 안쪽 숫자</div><div style="font-size:13px">물음표 숫자를 위에서부터 읽으면 암호!</div></section>
+  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">자물쇠 규칙</div><div class="jua" style="font-size:20px">꼭짓점 수 + 안쪽 숫자</div><div style="font-size:13px">물음표 숫자를 위에서부터 읽으면 암호!</div></section>
     <section class="card" style="padding:4px 16px">${rows.map((r, i) => `<div class="row" style="align-items:center;gap:12px;min-height:72px;${i ? 'border-top:1px solid var(--sand)' : ''}"><b style="width:18px;color:var(--teal)">${i + 1}</b>
       <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="${SHAPES[r.k].n}"><polygon points="${poly(r.k)}" fill="${SHAPES[r.k].fill}" stroke="#12363D" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Jua" font-size="22" fill="#12363D" class="q">?</text></svg>
       <span aria-hidden="true">→</span><span class="jua" style="font-size:34px;margin-left:auto">${r.v}</span></div>`).join('')}</section>`;
@@ -518,35 +559,39 @@ const FRUIT = {
   banana: { n: '바나나', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c2 8 10 12 17 8-1 4-7 6-12 3S3 12 4 8z" fill="#F2C53A" stroke="#1D2B2E" stroke-width="1.6"/></svg>' },
   melon: { n: '수박', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20a10 10 0 0 1-20 0z" fill="#2E9E6A"/><path d="M4 10h16a8 8 0 0 1-16 0z" fill="#F0705A"/></svg>' }
 };
-const side = items => items.map(([f, c]) => `<span class="row" style="gap:2px;align-items:center">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
+const FRUITS = ['apple', 'banana', 'melon'];
+const side = items => items.map(([f, c]) => f === 'kg' ? `<span>${c}kg</span>` : `<span class="row" style="gap:2px;align-items:center" role="img" aria-label="${FRUIT[f].n} ${c}개">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
 MOD.scale = (ctx, mini) => {
-  // 쉬운 단계: 식 하나, 가벼운 과일 → 어려운 단계: 식 둘(나무), 식 셋(숲), 무거운 과일
-  const t = ctx.t || 0, round = ctx.round || 0;
-  const form = ctx.mode === 'sprout' || t < 0.25 ? 1 : ctx.mode === 'forest' && !mini && t >= 0.6 ? 3 : 2;
-  // k: 식 하나일 때는 사과 개수(이어달리기는 2개와 3개를 섞어요), 식이 여럿일 때는 바나나 1개와 무게가 같은 사과 개수
-  const wide = ctx.isRun ? 2 : 0;
-  const [a, k] = freshOf(ctx, () => [2 + Math.floor(ctx.rng() * (lerpI(t, 2, 5) + round + wide)), form === 1 && !ctx.isRun ? (round ? 3 : 2) : 2 + Math.floor(ctx.rng() * (form === 1 || t >= 0.5 ? 2 : 1))]), b = k * a, c1 = k;
-  let eqs, q, ans;
-  if (form === 1) { eqs = [[side([['apple', c1]]), c1 * a]]; q = '사과 1개'; ans = a; }
-  else if (form === 3) { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b], [side([['melon', 1]]), side([['banana', 2]])]]; q = '수박 1개'; ans = 2 * b; }
-  else { eqs = [[side([['apple', k]]), side([['banana', 1]])], [side([['banana', 1], ['apple', 1]]), a + b]]; q = '사과 1개'; ans = a; }
+  const t = ctx.t || 0;
+  let P;
+  if (kid(ctx)) {
+    // 어린이 문제: 사과 여러 개의 무게로 하나의 무게를 구해요
+    const round = ctx.round || 0, wide = ctx.isRun ? 2 : 0;
+    const [a, k] = freshOf(ctx, () => [2 + Math.floor(ctx.rng() * (lerpI(t, 2, 5) + round + wide)), ctx.isRun ? 2 + Math.floor(ctx.rng() * 2) : round ? 3 : 2]);
+    P = { eqs: [[[['apple', k]], [['kg', k * a]]]], q: '사과', ans: a, hint: `사과 ${k}개가 ${k * a}kg이니 ${k === 2 ? '반으로' : '똑같이 셋으로'} 나눠요` };
+  } else {
+    // 성인 문제: puzzles.js 가 만든 연립방정식
+    P = freshGen(ctx, () => window.PZ_GEN.scale(ctx.rng, t));
+    P = { ...P, eqs: P.eqs.map(e => e.map(s => s.map(([f, c]) => [f === 'kg' ? f : FRUITS[f], c]))) };
+  }
+  const { q, ans } = P, one = q.includes('+') ? `${q}의 무게` : `${q} 1개`;
   ctx.answer = `${ans}kg`;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
-  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">저울이 평평해요</div><div class="jua" style="font-size:20px">${q}는 몇 kg일까요?</div></section>
-    ${eqs.map(([l, r]) => `<div class="eq">${l}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${typeof r === 'number' ? `<span>${r}kg</span>` : r}</div>`).join('')}`;
+  host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">${P.eqs.length > 1 ? '저울이 모두 평평해요. 같은 과일은 무게가 같아요' : '저울이 평평해요'}</div><div class="jua" style="font-size:20px">${one}는 몇 kg일까요?</div></section>
+    ${P.eqs.map(([l, r]) => `<div class="eq">${side(l)}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${side(r)}</div>`).join('')}`;
   ctx.el.appendChild(host);
   let wrong = 0, hints = 0, solved = false;
   const kp = keypad(ctx, String(ans).length, c => {
-    if (+c === ans) { solved = true; const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `${q} = ?kg` })); return true; }
+    if (+c === ans) { solved = true; if (P.rule) appendRule(host, '과일의 무게', P.rule); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `${one} = ?kg` })); return true; }
     wrong++; ctx.onWrong?.(); return '저울이 기울었어요. 식을 다시 볼까요?';
   }, '무게 확인');
   kp.say(`${String(ans).length}자리 숫자예요`, 'info');
   // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
-  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(form === 1 ? `사과 ${c1}개가 ${c1 * a}kg이니 ${c1 === 2 ? '반으로' : '똑같이 셋으로'} 나눠요` : form === 3 ? `바나나 1개는 ${b}kg이에요` : `사과 ${k + 1}개가 ${a + b}kg이에요`, 'info'); });
+  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
 };
 
 /* 금: 초성 탐정섬 */
-const CHOSUNG = window.PZ_DATA?.chosung || [
+const CHOSUNG = window.PZ_DATA?.easy?.chosung || [
   { c: 'ㅅㄱ', a: '사과', cl: ['과일이에요', '빨간색이 많아요', '뉴턴의 머리 위로 떨어졌대요'] },
   { c: 'ㄱㄹ', a: '기린', cl: ['동물원에 살아요', '목이 아주 길어요', '노란 몸에 갈색 무늬'] },
   { c: 'ㅎㄱ', a: '학교', cl: ['아침마다 가는 곳', '선생님과 친구가 있어요', '종이 울리면 쉬는 시간'] },
@@ -559,12 +604,13 @@ const CHOSUNG = window.PZ_DATA?.chosung || [
   { c: 'ㅂㅎㄱ', a: '비행기', cl: ['공항에서 타요', '날개가 있어요', '하늘 위 구름을 지나요'] }
 ];
 MOD.chosung = (ctx, mini) => {
-  const P = pick(ctx, CHOSUNG, x => x.a.length);
+  const pool = kid(ctx) ? CHOSUNG : window.PZ_DATA?.chosung || CHOSUNG;
+  const P = pick(ctx, pool, x => (x.d || 0) * 1000 + x.a.length);
   ctx.answer = P.a;
   // 첫 단계에서는 단서를 하나 더 공짜로 보여 줘요
   let shown = ctx.isRun ? P.cl.length : Math.min(P.cl.length, (ctx.mode === 'sprout' ? 2 : 1) + ((ctx.t || 0) < 0.25 ? 1 : 0)), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
-  host.innerHTML = `<div class="jua" style="font-size:56px;text-align:center;letter-spacing:8px;color:var(--teal)">${P.c}</div>
+  host.innerHTML = `<div class="jua" style="font-size:${P.a.length > 4 ? 40 : 56}px;text-align:center;letter-spacing:8px;color:var(--teal)">${P.c}</div>
     <section class="card list" id="clues"></section><button class="btn line" id="more">단서 더 보기 (−20점)</button>
     <form id="f" class="grid" style="grid-template-columns:2fr 1fr"><label class="note" for="ans" style="grid-column:1/-1;text-align:left">범인 낱말을 입력해요</label><input id="ans" class="field" autocomplete="off" lang="ko"><button class="btn main">확인</button></form>
     <div class="msg info" id="msg" aria-live="polite"></div>`;
@@ -577,7 +623,7 @@ MOD.chosung = (ctx, mini) => {
     if (!v) return say('낱말을 입력해 주세요', 'bad');
     if (v === P.a) { solved = true; host.querySelectorAll('button,input').forEach(b => b.disabled = true); say(`정답! ${P.a}`, 'good'); const r = scoreOf(ctx, wrong, Math.max(0, hints)); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `단서 ${shown}개` })); }
     // 지금까지 본 단서로는 이것도 맞는 낱말이면(예: ㄱㅇ, 계절: 가을과 겨울) 오답으로 세지 않아요
-    else if (CHOSUNG.some(x => x.a === v && x.c === P.c && P.cl.slice(0, shown).every((c, i) => c === x.cl[i]))) say('그 낱말도 되지만 범인은 따로 있어요. 단서를 더 봐요', 'info');
+    else if (pool.some(x => x.a === v && x.c === P.c && P.cl.slice(0, shown).every((c, i) => c === x.cl[i]))) say('그 낱말도 되지만 범인은 따로 있어요. 단서를 더 봐요', 'info');
     else { wrong++; ctx.onWrong?.(); say('범인이 아니에요. 단서를 다시 봐요', 'bad'); }
   };
   // 첫 글자 힌트는 한 번만 값을 받고, 다시 누르면 그냥 다시 보여 줘요
@@ -587,7 +633,7 @@ MOD.chosung = (ctx, mini) => {
 };
 
 /* 토: 이모지 번역섬 */
-const EMOJI = window.PZ_DATA?.emoji || [
+const EMOJI = window.PZ_DATA?.easy?.emoji || [
   { e: '🐋 + 🦐 + 💥', a: '고래 싸움에 새우 등 터진다', o: ['고래가 새우를 잡아먹는다', '바다에는 새우가 많다', '작은 고추가 맵다'] },
   { e: '🐒 + 🌳 + ⬇️', a: '원숭이도 나무에서 떨어진다', o: ['원숭이는 바나나를 좋아한다', '나무를 보고 숲을 못 본다', '오르지 못할 나무는 쳐다보지도 마라'] },
   { e: '☀️🗣️🐦 + 🌙🗣️🐭', a: '낮말은 새가 듣고 밤말은 쥐가 듣는다', o: ['새는 낮에 울고 쥐는 밤에 운다', '말 한마디로 천 냥 빚을 갚는다', '고양이 목에 방울 달기'] },
@@ -600,9 +646,9 @@ const EMOJI = window.PZ_DATA?.emoji || [
   { e: '🐸 + 🥚 + 🤔', a: '개구리 올챙이 적 생각 못 한다', o: ['우물 안 개구리', '개구리가 알을 낳는다', '닭이 먼저냐 달걀이 먼저냐'] }
 ];
 MOD.emoji = (ctx, mini) => {
-  const P = pick(ctx, EMOJI, x => x.a.length);
+  const P = pick(ctx, kid(ctx) ? EMOJI : window.PZ_DATA?.emoji || EMOJI, x => (x.d || 0) * 1000 + x.a.length);
   ctx.answer = P.a;
-  let opts = shuffle([P.a].concat(ctx.mode === 'sprout' || (ctx.t || 0) < 0.3 ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
+  let opts = shuffle([P.a].concat(kid(ctx) ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   host.innerHTML = `<section class="card" style="text-align:center;padding:24px 12px"><div style="font-size:44px;line-height:1.3" role="img" aria-label="이모지 문제">${P.e}</div></section>
     <div class="note">무슨 뜻일까요? 하나를 골라요</div><div id="opts" class="grid"></div><div class="msg info" id="msg" aria-live="polite"></div>`;
@@ -613,7 +659,7 @@ MOD.emoji = (ctx, mini) => {
     $('#opts').innerHTML = opts.map((o, i) => `<button class="opt ${off.has(o) ? 'no' : ''} ${solved && o === P.a ? 'yes' : ''}" data-i="${i}" ${off.has(o) || solved ? 'disabled' : ''}>${esc(o)}</button>`).join('');
     $('#opts').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
       const o = opts[+b.dataset.i];
-      if (o === P.a) { solved = true; draw(); say('정답이에요!', 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: '이모지 해독' })); }
+      if (o === P.a) { solved = true; draw(); say('정답이에요!', 'good'); if (P.x) appendRule(host, '풀이', P.x); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: '이모지 해독' })); }
       else { wrong++; ctx.onWrong?.(); off.add(o); draw(); say('아쉬워요. 다시 골라 봐요', 'bad'); }
     });
   };
@@ -694,7 +740,7 @@ async function sendText(text) {
    - 힌트는 한 판에 2번 무료이고 코인을 쓰지 않아요. 코인과 별도 주지 않아서 하루 보상과 섞이지 않아요.
    - 하던 판은 S.run, 최고 기록은 S.runBest 에 이 기기에만 저장해요. */
 const RUN = { isles: ['jamo', 'cipher', 'scale', 'chosung', 'emoji'], hearts: 3, hints: 2, ramp: 15 };
-const RUN_LIMIT = { sprout: () => 0, tree: n => Math.max(30, 60 - 2 * n), forest: n => Math.max(25, 45 - 2 * n) };
+const RUN_LIMIT = { sprout: () => 0, tree: n => Math.max(60, 120 - 4 * n), forest: n => Math.max(45, 90 - 3 * n) };
 const modeName = id => MODES.find(m => m.id === id).name;
 const runBest = mode => S.runBest?.[mode] || 0;
 const heartsHtml = n => `<span role="img" aria-label="하트 ${n}개 남음" style="font-size:20px;letter-spacing:2px;color:var(--bad)">${'♥'.repeat(n)}<span style="color:var(--sand)">${'♥'.repeat(RUN.hearts - n)}</span></span>`;
