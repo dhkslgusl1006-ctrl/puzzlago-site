@@ -50,7 +50,7 @@ const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox=
 const plusOk = () => S.age && S.age.band !== 'child';
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 다시 풀기, 가족 6명, 광고 없음') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '성인' }, { id: 'forest', name: '숲', who: '성인 심화' }];
-/* 난이도 단계
+/* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
    - 섬마다 푼 횟수(연습 포함)가 곧 단계예요. 1단계는 가장 쉬운 문제로 시작해요.
    - RAMP번 풀면 그 모드에서 가장 어려운 구간에 닿아요. 숲 모드는 중간부터, 새싹 모드는 중간까지만 올라가요.
    - 단계는 기기에 저장하고, 계정 기록(log)에 남은 그 섬 완료 횟수보다 낮아지지 않아요. */
@@ -60,7 +60,7 @@ const levelOf = idx => Math.max(S.lv?.[idx] || 0, Object.values(S.log || {}).fil
 const spanT = (x, mode) => { const [lo, hi] = MODE_SPAN[mode] || MODE_SPAN.tree; return lo + (hi - lo) * Math.min(1, x); };
 const tOf = (level, mode) => spanT(level / RAMP, mode);
 /* 하루 3문제 (월~토): 첫 물결 → 거센 물살 → 폭풍의 눈을 이어 풀어요. 일요일 보물 지도는 원래대로 5칸이에요.
-   - 단계가 오르면 세 문제가 함께 어려워지고, 폭풍의 눈은 RAMP 단계에서 그 모드의 가장 어려운 구간에 닿아요.
+   - 같은 날, 같은 모드면 모두 같은 세 문제를 풀어요. 첫 물결은 쉬운 구간, 폭풍의 눈은 가장 어려운 구간에서 나와요.
    - 벌집섬은 문제마다 찾을 단어 수(goal)가 정해져 있어요.
    - 끝낸 문제는 S.course 에 저장해서, 나갔다 와도 같은 날이면 이어서 풀어요. */
 const ROUNDS = [
@@ -69,7 +69,9 @@ const ROUNDS = [
   { name: '폭풍의 눈', to: '폭풍의 눈으로', goal: 5, hook: '마지막 관문이에요. 뚫고 나가 볼까요?' }
 ];
 const ROUND_BONUS = 20; // 3문제를 다 풀면 평균 점수에 더해 줘요. 한 번쯤 틀려도 별 3개를 받을 수 있어요
-const roundT = (level, mode, k) => spanT(0.55 * Math.min(1, level / RAMP) + 0.225 * k, mode);
+// 오늘의 문제 자리: 첫 물결 0, 거센 물살 1, 일요일 보물 지도 2, 폭풍의 눈 3. 벌집섬은 보물 지도에 안 나와서 자리가 3개예요
+const DAILY_SLOT = [0, 1, 3], TREASURE_SLOT = 2;
+const DAILY_T = [0.1, 0.5, 0.7, 0.9];
 const savedCourse = (day, idx, mode) => { const c = S.course; return c && c.day === day && c.i === idx && c.mode === mode && Array.isArray(c.res) && c.res.length < ROUNDS.length ? c : null; };
 
 /* 저장 */
@@ -115,7 +117,7 @@ const liveStreak = () => ['on', 'shield'].includes(streakState()) ? S.streak : 0
 const streakCard = () => {
   const st = streakState();
   if (st === 'shield') return `<section class="card" style="background:var(--mintbg);margin-bottom:16px"><b>어제 쉬었지만 연속 ${S.streak}일은 아직 안전해요</b><div style="font-size:13px;margin-top:2px">오늘 퍼즐을 풀면 방파제 1개로 이어져요.</div></section>`;
-  if (st === 'broken' && S.streak > 1) return `<section class="card" style="margin-bottom:16px"><b>쉬는 동안 연속 ${S.streak}일 기록이 끊겼어요</b><div style="font-size:13px;color:var(--muted);margin-top:2px">최고 기록 ${S.best}일은 그대로 남아 있어요. 오늘 풀면 1일부터 다시 시작해요.</div></section>`;
+  if (st === 'broken' && S.streak > 1) return `<section class="card" style="margin-bottom:16px"><b>쉬는 동안 연속 ${S.streak}일 기록이 끊겼어요</b><div style="font-size:13px;color:var(--muted);margin-top:2px">최고 기록 ${S.best}일은 그대로 남아 있어요. ${S.lastDone === addDays(today(), -2) && !S.log[today()] && duelGift() ? '오늘의 섬을 풀기 전에 친구와 겨뤄 방파제를 받으면 다시 이어져요.' : '오늘 풀면 1일부터 다시 시작해요.'}</div></section>`;
   return '';
 };
 // 이번 주(월~일)에 오늘의 섬을 끝낸 날 수. WEEK_GOAL일째 되는 날 코인을 한 번 줘요(서버 pz_finish 와 같은 규칙)
@@ -165,8 +167,11 @@ async function connect(u) {
   me = { nickname: '', provider: Cloud.provider(u) };
   let justLogin = false; try { justLogin = sessionStorage.getItem('pz.login') === '1'; sessionStorage.removeItem('pz.login'); } catch (e) { }
   try {
+    const hadDuel = !!S.claimed.duel;
     const st = await Cloud.call('pz_import_guest', { g: guestPayload() });
     applyServer(st); S.account = true; save();
+    // 손님일 때 이미 받은 겨루기 선물은 계정에서도 받은 것으로 표시해요(두 번 받지 않게)
+    if (hadDuel && st.import === 'imported') await Cloud.call('pz_duel_shield', { p_mark: true }).then(applyServer).catch(() => { });
     if (st.import === 'imported' && st.plays) toast('이 기기 기록을 계정에 옮겼어요. 이제 어디서든 이어져요');
     else if (st.import === 'kept_account' || (st.import === 'skipped' && justLogin)) toast('계정에 저장된 기록을 불러왔어요');
     else if (st.import === 'imported') toast('계정에 저장하기 시작했어요');
@@ -243,13 +248,13 @@ function startPlay(idx) {
   clearInterval(timer);
   view = 'play';
   const t = today(), real = idx === weekIdx(t) && !S.log[t];
-  const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = dayNum(t) * 7 + idx + level * 7919;
+  const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = dayNum(t) * 7 + idx + (real ? 0 : level * 7919);
   const threeRounds = real && isl.id !== 'treasure', saved = threeRounds ? savedCourse(t, idx, mode) : null;
   const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
   let left = saved && limit ? saved.left : limit;
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
-    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드 · ${level + 1}단계${real ? '' : ' · 연습'}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드 · ${real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
     <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
@@ -261,7 +266,7 @@ function startPlay(idx) {
   }
   app.querySelector('#back').onclick = () => go('home');
   const ctx = {
-    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false,
+    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, week: real ? window.PZ_GEN.weekNo(dayNum(t)) : null,
     el: app.querySelector('#stage'),
     useHint() {
       if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
@@ -324,9 +329,19 @@ function doneButton(ctx, label, fn) {
 const MOD = {};
 // 문제 고르기: 목록을 쉬운 순서로 줄 세운 뒤, 단계(ctx.t)에 맞는 구간에서 골라요.
 // 정식 퍼즐은 단계마다 구간 안 자리가 달라져 같은 문제가 잘 겹치지 않고, 보물 지도 미니 칸은 그 구간에서 무작위로 골라요.
+// 오늘의 문제(ctx.week 가 있을 때)는 순서표(data/schedule.js)에서 그 주의 문제를 꺼내요. 다 쓰면 처음부터 다시 돌아요
+const itemKey = x => x.c && x.o && !x.a ? x.c + x.o : x.a || x.w;
+const dailyPick = (ctx, list) => {
+  const weeks = window.PZ_SCHEDULE?.[ctx.mode]?.[ctx.isle];
+  if (!weeks?.length) return null;
+  const id = weeks[Math.max(0, ctx.week) % weeks.length][ctx.isle === 'hive' ? ctx.round : ctx.slot], x = list.find(y => itemKey(y) === id);
+  if (x) ctx.made = id;
+  return x;
+};
 const pick = (ctx, arr, diff) => {
   const sorted = arr.map((x, i) => [diff ? diff(x) : 0, i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(z => z[2]);
   const n = sorted.length, W = Math.max(1, Math.round(n / 10));
+  if (ctx.week != null) { const x = dailyPick(ctx, arr); if (x) return x; }
   const base = Math.round((ctx.t || 0) * (n - W));
   const off = ctx.mini ? Math.floor(ctx.rng() * W) : (ctx.level || 0) * 7 % W;
   const key = x => x.w && !x.c ? x.w : x.a || x.c + x.o;
@@ -497,13 +512,18 @@ MOD.jamo = (ctx, mini) => {
 const SHAPES = { 3: { n: '삼각형', fill: '#7FC8D0' }, 4: { n: '사각형', fill: '#F2A23A' }, 5: { n: '오각형', fill: '#F2A23A' }, 6: { n: '육각형', fill: '#3DBFA0' } };
 const poly = (k, r = 28, cx = 32, cy = 34) => Array.from({ length: k }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / k + (k === 4 ? Math.PI / 4 : 0); return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
 // 성인 문제: puzzles.js 가 만든 규칙 추리. 맞히면 규칙을 풀어 보여 줘요
-const freshGen = (ctx, make) => {
+const freshGen = (ctx, make, kind) => {
+  if (ctx.week != null) {
+    const d = window.PZ_GEN.dailyMade(kind, DAILY_T.map(x => spanT(x, ctx.mode)), Math.max(0, ctx.week), ctx.slot);
+    ctx.made = genKey(d);
+    return d;
+  }
   let x = make();
   for (let n = 0; n < 30 && ctx.seen?.includes(genKey(x)); n++) x = make();
   ctx.made = genKey(x);
   return x;
 };
-const genKey = x => JSON.stringify([x.kind, x.rows || x.shown || x.eqs, x.q || 0]);
+const genKey = window.PZ_GEN.genId;
 const ruleCard = (title, text) => `<section class="card" style="padding:10px 16px;background:var(--mintbg)"><div style="font-size:12px;color:var(--muted)">${title}</div><b style="font-size:15px">${esc(text)}</b></section>`;
 const appendRule = (host, title, text) => host.insertAdjacentHTML('beforeend', ruleCard(title, text));
 const triangle = (v, mid) => `<svg viewBox="0 0 150 128" style="width:100%;max-width:150px" role="img" aria-label="위 ${v[0]}, 왼쪽 ${v[1]}, 오른쪽 ${v[2]}, 가운데 ${mid}"><polygon points="75,20 20,110 130,110" fill="${mid === '?' ? '#F2A23A' : '#7FC8D0'}" stroke="#12363D" stroke-width="2.4" stroke-linejoin="round"/>
@@ -511,7 +531,7 @@ const triangle = (v, mid) => `<svg viewBox="0 0 150 128" style="width:100%;max-w
   <text x="75" y="92" text-anchor="middle" font-family="Jua" font-size="28" fill="#12363D" ${mid === '?' ? 'class="q"' : ''}>${mid}</text></svg>`;
 const ruleCipher = (ctx, mini) => {
   const turn = ctx.isRun || mini ? null : (ctx.level || 0) + (ctx.round || 0);
-  const P = freshGen(ctx, () => window.PZ_GEN.cipher(ctx.rng, ctx.t || 0, turn)), ans = String(P.ans);
+  const P = freshGen(ctx, () => window.PZ_GEN.cipher(ctx.rng, ctx.t || 0, turn), 'cipher'), ans = String(P.ans);
   ctx.answer = `${ans} (${P.rule})`;
   const eq = (v, res) => `<div class="eq" style="min-height:52px"><span>${v[0]} ◎ ${v[1]}</span><span>=</span><span ${res === '?' ? 'class="q" style="color:var(--gold)"' : ''}>${res}</span></div>`;
   const view = {
@@ -571,7 +591,7 @@ MOD.scale = (ctx, mini) => {
     P = { eqs: [[[['apple', k]], [['kg', k * a]]]], q: '사과', ans: a, hint: `사과 ${k}개가 ${k * a}kg이니 ${k === 2 ? '반으로' : '똑같이 셋으로'} 나눠요` };
   } else {
     // 성인 문제: puzzles.js 가 만든 연립방정식
-    P = freshGen(ctx, () => window.PZ_GEN.scale(ctx.rng, t));
+    P = freshGen(ctx, () => window.PZ_GEN.scale(ctx.rng, t), 'scale');
     P = { ...P, eqs: P.eqs.map(e => e.map(s => s.map(([f, c]) => [f === 'kg' ? f : FRUITS[f], c]))) };
   }
   const { q, ans } = P, one = q.includes('+') ? `${q}의 무게` : `${q} 1개`;
@@ -678,7 +698,7 @@ function dailyThree(ctx, idx, day, saved) {
       <p style="margin:8px 0 0;font-size:13px;color:var(--muted)">${ROUNDS[k].hook}</p></section>
       <div id="round" style="display:flex;flex-direction:column;gap:12px"></div>`;
     const sub = {
-      ...ctx, seen: res.map(x => x.made), el: ctx.el.querySelector('#round'), round: k, goal: ROUNDS[k].goal, t: roundT(ctx.level, ctx.mode, k), rng: rngOf(ctx.seed * 13 + k),
+      ...ctx, seen: res.map(x => x.made), el: ctx.el.querySelector('#round'), round: k, goal: ROUNDS[k].goal, isle: ISLANDS[idx].id, slot: DAILY_SLOT[k], t: spanT(DAILY_T[DAILY_SLOT[k]], ctx.mode), rng: rngOf(ctx.seed * 13 + k),
       nextLabel: k < 2 ? ROUNDS[k + 1].to : '결과 보기', timeBonus: () => 0,
       done(x) {
         res.push({ score: Math.max(0, x.score), clean: x.clean ?? x.score >= 130, golden: x.golden || 0, made: sub.made });
@@ -708,7 +728,7 @@ function treasure(ctx) {
   const run = () => {
     stage.innerHTML = `<section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b>보물 지도 ${i + 1} / 5칸</b><span style="color:var(--muted)">${names[i]} 칸</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px">${names.map((n, k) => `<div style="height:10px;border-radius:999px;background:${k < i ? 'var(--mint)' : k === i ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div></section>`;
-    const lv = levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, level: lv, t: tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
+    const lv = levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, isle: steps[i], level: lv, slot: TREASURE_SLOT, t: ctx.week != null ? spanT(DAILY_T[TREASURE_SLOT], ctx.mode) : tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
     MOD[steps[i]](sub, true);
   };
   const fin = () => {
@@ -728,10 +748,10 @@ const canShare = () => !!window.Capacitor?.isNativePlatform?.() || (isPhone() &&
 async function sendText(text) {
   const cap = window.Capacitor, native = cap?.isNativePlatform?.() && cap.Plugins?.Share;
   try {
-    if (native) { await native.share({ text, dialogTitle: '어디로 보낼까요?' }); return; }
-    if (canShare()) { await navigator.share({ text }); return; }
-  } catch (e) { if (native || e?.name === 'AbortError') return; } // 보내지 않고 닫은 경우
-  try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡 대화방에 붙여 넣어 보내요'); } catch (e) { toast('복사가 막혔어요. 글을 직접 선택해 복사해 주세요'); }
+    if (native) { await native.share({ text, dialogTitle: '어디로 보낼까요?' }); return true; }
+    if (canShare()) { await navigator.share({ text }); return true; }
+  } catch (e) { if (native || e?.name === 'AbortError') return false; } // 보내지 않고 닫은 경우
+  try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡 대화방에 붙여 넣어 보내요'); return true; } catch (e) { toast('복사가 막혔어요. 글을 직접 선택해 복사해 주세요'); return false; }
 }
 
 /* 이어달리기: 다섯 섬의 문제를 섞어 하트 3개가 다 떨어질 때까지 풀어요
@@ -744,7 +764,25 @@ const RUN_LIMIT = { sprout: () => 0, tree: n => Math.max(60, 120 - 4 * n), fores
 const modeName = id => MODES.find(m => m.id === id).name;
 const runBest = mode => S.runBest?.[mode] || 0;
 const heartsHtml = n => `<span role="img" aria-label="하트 ${n}개 남음" style="font-size:20px;letter-spacing:2px;color:var(--bad)">${'♥'.repeat(n)}<span style="color:var(--sand)">${'♥'.repeat(RUN.hearts - n)}</span></span>`;
-const newRun = (mode, d) => ({ seed: d ? d.seed : 1 + Math.floor(Math.random() * 999999), mode, target: d ? d.score : 0, n: 0, ok: 0, hearts: RUN.hearts, hints: RUN.hints, last: '', seen: [] });
+const newRun = (mode, d) => ({ seed: d ? d.seed : 1 + Math.floor(Math.random() * 999999), mode, target: d ? d.score : 0, duel: !!d, n: 0, ok: 0, hearts: RUN.hearts, hints: RUN.hints, last: '', seen: [] });
+
+/* 첫 주 겨루기 선물: 첫 퍼즐을 끝낸 날부터 7일 안에 친구와 겨루면 방파제 1개를 한 번 줘요.
+   - 도전장을 보냈거나, 받은 도전장을 끝까지 풀었을 때예요. 친구가 실제로 풀었는지는 앱이 알 수 없어요.
+   - 계정 기록은 서버(pz_duel_shield, 0003 파일)가 같은 규칙으로 줘요. */
+const DUEL_DAYS = 7;
+const duelGift = () => {
+  const first = Object.keys(S.log || {}).sort()[0];
+  return !S.claimed.duel && S.shields < 2 && (!first || today() < addDays(first, DUEL_DAYS));
+};
+async function giveDuelShield() {
+  if (!duelGift()) return false;
+  if (me) {
+    try { const st = await Cloud.call('pz_duel_shield', { p_mark: false }); applyServer(st); if (st.duel !== 'ok') return false; }
+    catch (e) { toast('지금은 방파제를 받지 못했어요. 잠시 뒤 다시 겨뤄 주세요'); return false; }
+  } else { S.shields++; S.claimed = { ...S.claimed, duel: true }; save(); }
+  toast('친구와 겨뤄서 방파제 1개를 받았어요. 하루 쉬어도 연속 기록이 이어져요');
+  return true;
+}
 
 // 도전장 링크: puzzlago.com/?duel=문제번호-모드-기록. 이름 같은 개인 정보는 넣지 않아요
 const DUEL_MODE = { s: 'sprout', t: 'tree', f: 'forest' };
@@ -758,7 +796,7 @@ function readDuel() {
 
 const runCard = (eyebrow = '') => {
   const best = runBest(S.mode), on = S.run;
-  return `<button class="plus-banner" data-go="run" style="background:var(--mintbg)"><span class="crown" style="background:var(--mint);font-size:22px;color:var(--bad)" aria-hidden="true">♥</span><span style="flex:1">${eyebrow ? `<span style="display:block;font-size:12px;color:var(--muted)">${eyebrow}</span>` : ''}<b style="font-size:16px">${on ? `이어달리기 계속하기 (${on.ok}문제 성공)` : '이어달리기'}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${best ? `내 최고 기록 ${best}문제` : '하트 3개로 몇 문제까지 갈 수 있을까요?'}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>`;
+  return `<button class="plus-banner" data-go="run" style="background:var(--mintbg)"><span class="crown" style="background:var(--mint);font-size:22px;color:var(--bad)" aria-hidden="true">♥</span><span style="flex:1">${eyebrow ? `<span style="display:block;font-size:12px;color:var(--muted)">${eyebrow}</span>` : ''}<b style="font-size:16px">${on ? `이어달리기 계속하기 (${on.ok}문제 성공)` : '이어달리기'}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${best ? `내 최고 기록 ${best}문제` : '하트 3개로 몇 문제까지 갈 수 있을까요?'}${duelGift() ? '<br><b style="color:var(--teal)">첫 주 선물: 친구와 겨루면 방파제 1개</b>' : ''}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>`;
 };
 
 function renderRunIntro() {
@@ -772,6 +810,7 @@ function renderRunIntro() {
       <div>${heartsHtml(3)}<span style="font-size:14px">틀리면 하트가 하나 줄고, 다 떨어지면 끝나요</span></div>
       <div><b style="width:66px">시간</b><span style="font-size:14px">${mode === 'sprout' ? '제한이 없어요. 천천히 풀어요' : `한 문제에 ${RUN_LIMIT[mode](0)}초로 시작해 조금씩 짧아져요`}</span></div>
       <div><b style="width:66px">힌트</b><span style="font-size:14px">한 판에 ${RUN.hints}번 무료. 코인은 쓰지 않아요</span></div></section>
+    ${duelGift() ? `<section class="card" style="background:var(--mintbg);font-size:14px"><b>첫 주 선물</b><br>${d ? '이 도전을 끝까지 풀면' : '한 판을 끝내고 친구에게 도전장을 보내면'} 방파제 1개를 받아요. 하루 쉬어도 연속 기록을 지켜 줘요.</section>` : ''}
     <button class="btn gold" id="runGo">${on ? `이어서 하기 (${on.ok}문제 성공)` : d ? '같은 문제로 도전하기' : '시작하기'}</button>
     ${on ? '<button class="btn line" id="runNew">새로 시작하기</button>' : ''}
     ${d && S.run ? '<p class="note" style="margin:0">도전을 시작하면 하던 이어달리기는 끝나요.</p>' : ''}
@@ -844,11 +883,13 @@ function endRun(answer) {
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px;padding-bottom:28px">
     <section class="card" style="font-size:14px">마지막 문제 정답: <b>${esc(answer)}</b></section>
     <button class="btn gold" id="duelSend">${canShare() ? '친구에게 도전장 보내기' : '친구에게 보낼 도전장 복사'}</button>
-    <p class="note" style="margin:-4px 0 0">링크를 받은 친구는 똑같은 문제에 도전해요.</p>
+    <p class="note" style="margin:-4px 0 0">링크를 받은 친구는 똑같은 문제에 도전해요.<span id="giftNote">${duelGift() && !run.duel ? ' 첫 주에는 보내면 방파제 1개를 받아요.' : ''}</span></p>
     <div class="grid g2"><button class="btn main" id="again">다시 달리기</button><button class="btn line" data-go="home">홈으로</button></div>
     ${S.log[today()] ? '' : '<p class="note" style="margin:0">오늘의 섬이 아직 남아 있어요. 별과 코인은 홈에서 받아요.</p>'}</div>`;
   bindNav();
-  app.querySelector('#duelSend').onclick = () => sendText(text);
+  const clearNote = () => { const n = app.querySelector('#giftNote'); if (n) n.textContent = ''; };
+  app.querySelector('#duelSend').onclick = async () => { if (await sendText(text) && await giveDuelShield()) clearNote(); };
+  if (run.duel) giveDuelShield();
   app.querySelector('#again').onclick = () => { S.run = newRun(run.mode); save(); playRun(); };
   window.scrollTo(0, 0);
 }
@@ -882,7 +923,7 @@ function finish(idx, real, res, day = today()) {
     }
   }
   // 🟩 한 번에 맞힘, 🟨 힌트나 오답이 있었지만 맞힘. 정답은 담지 않아요
-  const share = `퍼즐라고 ${isl.name} ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks && idx < 6 ? '폭풍의 눈 통과 ' : ''}${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${SITE}`;
+  const share = `퍼즐라고 ${isl.name}(${modeName(S.mode)} 모드) ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks && idx < 6 ? '폭풍의 눈 통과 ' : ''}${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${SITE}`;
   app.innerHTML = `
   <div class="pad" style="text-align:center;padding-top:32px"><span class="emblem" style="margin:0 auto 12px">${emblem(idx)}</span><div class="eyebrow">${isl.day}요일 ${isl.name} ${!real ? '연습 완료' : idx < 6 ? '폭풍의 눈 통과' : '완료'}</div>
     <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
@@ -894,7 +935,7 @@ function finish(idx, real, res, day = today()) {
       <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">${t === today() ? '내일' : '오늘 퍼즐도'} ${t === today() ? '오면' : '풀면'} ${S.streak + 1}일</div></div></section>`
       : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
-    <section class="card"><div style="font-size:12px;color:var(--muted)">친구나 가족에게 보낼 결과 (정답은 숨겨져요)</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
+    <section class="card"><div style="font-size:12px;color:var(--muted)">${real ? '친구도 오늘 같은 문제를 풀어요. 결과를 보내 겨뤄 보세요 (정답은 숨겨져요)' : '친구에게 보낼 결과 (정답은 숨겨져요)'}</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
     ${runCard('더 풀고 싶다면')}
     ${real ? saveCard('오늘 기록, 잃어버리지 않게 저장할까요?') : ''}

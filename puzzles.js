@@ -140,5 +140,29 @@ function scale(rng, t) {
   }
 }
 
-window.PZ_GEN = { cipher, scale, tierOf, det };
+/* 오늘의 문제 순서 (날짜로만 정해져서 같은 날, 같은 모드면 모두 같은 문제를 풀어요)
+   - 낱말 섬(벌집, 자모, 초성, 이모지)은 data/schedule.js 순서표를 주마다 한 줄씩 읽어요. 문제를 늘리면 뒤에만 붙어서, 정해진 날짜의 문제는 바뀌지 않아요.
+   - 암호와 저울은 아래 dailyMade 가 만들어요. 생성 규칙(FIG, OPS, SEQ, SCALE)을 바꾸면 모든 날짜의 문제가 바뀌니 조심해요. */
+const DAY0 = 20808; // 2026-12-21(월). 여기부터 주 번호를 세요
+const weekNo = day => Math.floor((day - DAY0) / 7);
+const mix = seed => { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+// 암호와 저울은 문제를 만들어 내요. 첫 주부터 차례로 다시 만들어 보며, 이미 나온 문제가 또 나오면 새로 만들어요
+const genId = x => JSON.stringify([x.kind, x.rows || x.shown || x.eqs, x.q || 0]);
+const dailyCache = {};
+function dailyMade(kind, ts, week, slot) {
+  const c = dailyCache[kind + ts] ??= { seen: new Set(), made: [] };
+  for (let k = c.made.length; k <= week * 4 + slot; k++) {
+    const w = Math.floor(k / 4), i = k % 4;
+    let P;
+    for (let n = 0; n < 60; n++) {
+      const rng = mix(k * 1009 + n * 7919 + (kind === 'scale' ? 500009 : 0));
+      P = kind === 'scale' ? scale(rng, ts[i]) : cipher(rng, ts[i], w + [0, 1, 0, 2][i]);
+      if (!c.seen.has(genId(P))) break;
+    }
+    c.seen.add(genId(P)); c.made.push(P);
+  }
+  return c.made[week * 4 + slot];
+}
+
+window.PZ_GEN = { cipher, scale, tierOf, det, weekNo, dailyMade, genId };
 }
