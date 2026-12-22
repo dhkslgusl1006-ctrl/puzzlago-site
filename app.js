@@ -228,6 +228,7 @@ function renderHome() {
     <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
+  ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
   <div class="pad" style="margin-top:16px">${runCard()}</div>
   <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
     <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
@@ -240,7 +241,7 @@ function renderHome() {
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); sync('pz_set_mode', { p_mode: S.mode }); });
   bindLogin();
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => startPlay(+b.dataset.play));
-  bindNav();
+  bindNav(); bindTrips();
 }
 
 /* 퍼즐 화면 공통 */
@@ -752,6 +753,125 @@ async function sendText(text) {
     if (canShare()) { await navigator.share({ text }); return true; }
   } catch (e) { if (native || e?.name === 'AbortError') return false; } // 보내지 않고 닫은 경우
   try { await navigator.clipboard.writeText(text); toast('복사했어요. 카카오톡 대화방에 붙여 넣어 보내요'); return true; } catch (e) { toast('복사가 막혔어요. 글을 직접 선택해 복사해 주세요'); return false; }
+}
+
+/* 출퇴근길 5문제: 평일마다 출근길 한 판, 퇴근길 한 판 (나무·숲 모드)
+   - 한 손으로 누르기만 하면 되고, 한 번에 답이 정해져요. 맞히든 틀리든 풀이를 바로 보여 줘요. 시간 제한은 없어요.
+   - 문제는 날짜로만 정해서 같은 날에는 모두 같은 문제를 만나요. COMMUTE_START 부터 센 평일 번호가 content/commute.txt 의 줄 번호예요.
+   - 주말에는 새 판이 없고, 그 주에 못 푼 판을 풀 수 있어요.
+   - 한 문제 풀 때마다 S.commute 에 저장해서 내릴 역에서 닫아도 이어져요. 코인과 별은 주지 않고 도장만 이 기기에 남아요. */
+const COMMUTE = window.PZ_DATA?.commute;
+const COMMUTE_START = '2026-12-21'; // 월요일
+const TRIP = {
+  am: { name: '출근길', icon: '☀️', sub: '머리를 깨우는 5문제', plan: ['word', 'oxAm', 'num', 'linkAm', 'logic'] },
+  pm: { name: '퇴근길', icon: '🌙', sub: '이야기로 푸는 5문제', plan: ['story', 'oxPm', 'order', 'story', 'linkPm'] }
+};
+const TRIP_KIND = { word: '말맛', num: '숫자 감각', logic: '추리 한 판', ox: '참일까 거짓일까', link: '넷의 공통점', story: '뒷이야기', order: '순서 맞히기' };
+const kindOf = id => id.replace(/(Am|Pm)$/, '');
+const tripRes = (day, trip) => S.commute?.[day]?.[trip] || [];
+const tripDone = (day, trip) => tripRes(day, trip).length >= 5;
+const tripSet = (day, trip) => {
+  const wi = weekIdx(day), week = Math.floor((dayNum(day) - dayNum(COMMUTE_START)) / 7), no = week * 5 + wi, days = COMMUTE.word.length, n = (no % days + days) % days;
+  let story = 0;
+  return TRIP[trip].plan.map((id, k) => {
+    const P = COMMUTE[id][id === 'story' ? n * 2 + story++ : n], rng = rngOf(no * 97 + k * 13 + (trip === 'pm' ? 7 : 0));
+    return { ...P, kind: kindOf(id), opts: P.o ? shuffle(P.o, rng) : ['O', 'X'] };
+  });
+};
+const workdays = (t = today()) => { const mon = addDays(t, -weekIdx(t)); return [0, 1, 2, 3, 4].map(i => addDays(mon, i)); };
+const dayName = d => ISLANDS[weekIdx(d)].day + '요일';
+// 지금 권할 판: 평일은 오후 2시 전이면 출근길, 지나면 퇴근길. 주말은 그 주에 못 푼 첫 판
+const nextTrip = (t = today()) => {
+  if (weekIdx(t) < 5) { const order = new Date().getHours() < 14 ? ['am', 'pm'] : ['pm', 'am'], x = order.find(k => !tripDone(t, k)); return x ? { day: t, trip: x } : null; }
+  for (const day of workdays(t)) for (const trip of ['am', 'pm']) if (!tripDone(day, trip)) return { day, trip };
+  return null;
+};
+const commuteCard = () => {
+  if (!COMMUTE || S.mode === 'sprout') return '';
+  const t = today(), weekend = weekIdx(t) > 4, days = workdays(t), stamps = days.reduce((n, d) => n + tripDone(d, 'am') + tripDone(d, 'pm'), 0), next = nextTrip(t);
+  const btn = (day, trip) => {
+    const n = tripRes(day, trip).length, done = n >= 5, T = TRIP[trip];
+    return `<button class="btn ${next && next.day === day && next.trip === trip ? 'gold' : 'line'}" data-trip="${trip}" data-day="${day}" style="display:block;padding:10px 8px;text-align:center"><span style="display:block;font-size:18px">${T.icon} ${weekend ? dayName(day)[0] + ' ' : ''}${T.name}</span><span style="display:block;font:500 12.5px 'Noto Sans KR';margin-top:2px">${done ? `${tripRes(day, trip).filter(Boolean).length}/5 맞힘` : n ? `${n + 1}번부터 이어 풀기` : T.sub}</span></button>`;
+  };
+  return `<section class="card" aria-label="출퇴근길 5문제"><div class="row" style="justify-content:space-between;align-items:baseline"><b class="jua" style="font-size:21px;font-weight:400">출퇴근길 5문제</b><span style="font-size:12.5px;color:var(--muted)">이번 주 도장 ${stamps}/10</span></div>
+    <p style="margin:2px 0 10px;font-size:13px;color:var(--muted)">${!weekend ? '서너 정거장이면 충분해요. 한 손으로 눌러서 풀어요.' : next ? '이번 주에 놓친 판을 주말에 풀 수 있어요.' : '이번 주 열 판을 모두 풀었어요. 월요일에 새 문제가 와요.'}</p>
+    ${weekend ? next ? btn(next.day, next.trip).replace('display:block;padding', 'display:block;width:100%;padding') : '' : `<div class="grid g2">${btn(t, 'am')}${btn(t, 'pm')}</div>`}</section>`;
+};
+const bindTrips = () => app.querySelectorAll('[data-trip]').forEach(b => b.onclick = () => playTrip(b.dataset.day, b.dataset.trip));
+// 한 번에 저장: 두 주가 지난 판은 지워요
+const saveTrip = (day, trip, res) => {
+  const old = addDays(today(), -14), keep = Object.entries(S.commute || {}).filter(([d]) => d > old);
+  S.commute = Object.fromEntries(keep); S.commute[day] = { ...S.commute[day], [trip]: res }; save();
+};
+const askText = P => P.kind === 'link' ? `${P.q}의 공통점은?` : P.kind === 'order' ? `${P.q} 순서대로 놓아 보세요` : P.kind === 'ox' ? `${P.q}. 참일까, 거짓일까?` : P.q;
+
+function playTrip(day, trip) {
+  const set = tripSet(day, trip), k = tripRes(day, trip).length, T = TRIP[trip];
+  if (k >= 5) return endTrip(day, trip);
+  clearInterval(timer); view = 'play';
+  const P = set[k], order = P.kind === 'order', ox = P.kind === 'ox';
+  let solved = false, seq = [];
+  app.innerHTML = `
+  <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${dayName(day)} · ${k + 1} / 5</div><div class="jua" style="font-size:20px">${T.icon} ${T.name}</div></div><span style="width:44px"></span></div>
+  <div class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px">
+    <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px" aria-hidden="true">${set.map((_, i) => `<div style="height:8px;border-radius:999px;background:${i < k ? 'var(--mint)' : i === k ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div>
+    <section class="card"><span class="tag">${TRIP_KIND[P.kind]}</span>
+      ${P.kind === 'link' ? `<div class="grid g2" style="margin-top:12px;gap:8px">${P.q.split(', ').map(w => `<div class="jua" style="background:var(--mintbg);border-radius:12px;padding:12px 6px;text-align:center;font-size:19px">${esc(w)}</div>`).join('')}</div><div style="margin-top:10px;font-size:15px">이 넷의 공통점은?</div>`
+      : `<div style="margin-top:10px;font-size:18px;font-weight:700;line-height:1.55;word-break:keep-all">${esc(P.q)}</div>${order ? '<div class="note" style="text-align:left;margin-top:4px">차례대로 하나씩 눌러요. 다시 누르면 취소돼요.</div>' : ''}`}</section>
+    <div id="opts" class="grid ${ox ? 'g2' : ''}"></div><div id="after" style="display:flex;flex-direction:column;gap:12px" aria-live="polite"></div></div>`;
+  const $ = s => app.querySelector(s);
+  const settle = (ok, picked) => {
+    solved = true;
+    saveTrip(day, trip, tripRes(day, trip).concat(ok ? 1 : 0));
+    draw(picked);
+    const answer = order ? P.o.join(' → ') : ox ? (P.a === 'O' ? '참' : '거짓') : P.o[0];
+    $('#after').innerHTML = `<section class="card" style="background:${ok ? 'var(--mintbg)' : '#FFF3DE'}"><b class="jua" style="font-size:20px;font-weight:400;color:${ok ? 'var(--good)' : 'var(--bad)'}">${ok ? '맞혔어요!' : '아쉬워요'}</b>
+      ${ok && !ox ? '' : `<div style="font-size:14px;margin-top:4px">정답: <b>${esc(answer)}</b></div>`}<p style="margin:6px 0 0;font-size:15px;line-height:1.6;word-break:keep-all">${esc(P.x)}</p></section>
+      <button class="btn main" id="next">${k < 4 ? '다음 문제' : '결과 보기'}</button>
+      <button class="btn ghost" id="ask">${canShare() ? '이 문제를 친구나 동료에게 내기' : '이 문제를 복사해서 친구나 동료에게 내기'}</button>`;
+    $('#next').onclick = () => { playTrip(day, trip); window.scrollTo(0, 0); };
+    $('#ask').onclick = () => sendText(`${askText(P)}\n${ox ? '' : P.opts.map((o, i) => `${i + 1}) ${o}`).join('\n') + '\n'}\n퍼즐라고 ${T.name} 5문제\n${SITE}`);
+    $('#next').focus({ preventScroll: true }); $('#after').scrollIntoView({ block: 'nearest' });
+  };
+  const draw = picked => {
+    $('#opts').innerHTML = P.opts.map((o, i) => {
+      const right = solved && !order && (ox ? o === P.a : o === P.o[0]), at = seq.indexOf(o);
+      const cls = right ? 'yes' : solved && !order ? (o === picked ? 'miss' : 'dim') : '';
+      return `<button class="opt ${cls}" data-i="${i}" ${solved ? 'disabled' : ''} ${order ? `aria-pressed="${at >= 0}"` : ''} style="${ox ? 'text-align:center;min-height:84px' : ''}">${order ? `<span class="no ${at >= 0 ? 'on' : ''}">${at >= 0 ? at + 1 : ''}</span>` : ''}${ox ? `<span class="jua" style="display:block;font-size:32px;line-height:1.1">${o}</span>${o === 'O' ? '참' : '거짓'}` : esc(o)}</button>`;
+    }).join('') + (order && !solved ? `<button class="btn main" id="check" ${seq.length < 4 ? 'disabled' : ''}>이 순서로 확인</button>` : '');
+    $('#opts').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      const o = P.opts[+b.dataset.i];
+      if (!order) return settle(ox ? o === P.a : o === P.o[0], o);
+      seq = seq.includes(o) ? seq.filter(x => x !== o) : seq.concat(o); draw();
+      $(`#opts [data-i="${b.dataset.i}"]`).focus({ preventScroll: true });
+    });
+    if ($('#check')) $('#check').onclick = () => settle(seq.every((x, i) => x === P.o[i]));
+  };
+  $('#back').onclick = () => go('home');
+  draw();
+}
+
+function endTrip(day, trip) {
+  view = 'result';
+  const res = tripRes(day, trip), set = tripSet(day, trip), T = TRIP[trip], ok = res.filter(Boolean).length, d = parseDay(day);
+  const text = `퍼즐라고 ${d.getMonth() + 1}월 ${d.getDate()}일 ${T.name} 5문제\n${res.map(x => x ? '🟩' : '🟧').join('')} ${ok}/5\n${SITE}`;
+  const next = nextTrip(), t = today(), island = !S.log[t];
+  app.innerHTML = `
+  <div class="pad" style="text-align:center;padding-top:32px"><div class="eyebrow">${dayName(day)} ${T.name}</div>
+    <h1 style="margin:4px 0 0;font-size:32px">${ok === 5 ? '모두 맞혔어요!' : ok >= 3 ? '좋은 감각이에요!' : '새로 안 게 많은 날이에요'}</h1>
+    <div class="jua" style="font-size:56px;line-height:1.2;color:var(--teal2)">${ok}<span style="font-size:24px"> / 5</span></div>
+    <div style="font-size:26px;letter-spacing:4px" role="img" aria-label="5문제 중 ${ok}문제 맞힘">${res.map(x => x ? '🟩' : '🟧').join('')}</div></div>
+  <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px;padding-bottom:28px">
+    <section class="card" style="padding:6px 16px"><b style="display:block;padding:8px 0 4px">오늘의 이야깃거리</b>${set.map((P, i) => `<details style="border-top:1px solid var(--sand);padding:10px 0"><summary style="cursor:pointer;font-size:14px;line-height:1.5;word-break:keep-all">${res[i] ? '🟩' : '🟧'} ${esc(askText(P))}</summary><p style="margin:6px 0 0;font-size:14px;line-height:1.6"><b>${esc(P.kind === 'order' ? P.o.join(' → ') : P.kind === 'ox' ? (P.a === 'O' ? '참' : '거짓') : P.o[0])}</b><br>${esc(P.x)}</p></details>`).join('')}</section>
+    ${next && next.day !== t ? `<button class="btn gold" data-trip="${next.trip}" data-day="${next.day}">${dayName(next.day)} ${TRIP[next.trip].name}도 풀기</button>` : ''}
+    ${island ? `<button class="btn ${next && next.day !== t ? 'line' : 'gold'}" id="island">오늘은 ${ISLANDS[weekIdx(t)].name}, 풀러 가기</button>` : ''}
+    <div class="grid g2"><button class="btn main" id="tripShare">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
+    ${next && next.day === t && trip === 'am' ? '<p class="note" style="margin:0">퇴근길 5문제도 기다리고 있어요. 이따 만나요.</p>' : ''}</div>`;
+  bindNav(); bindTrips();
+  if (island) app.querySelector('#island').onclick = () => startPlay(weekIdx(today()));
+  app.querySelector('#tripShare').onclick = () => sendText(text);
+  window.scrollTo(0, 0);
 }
 
 /* 이어달리기: 다섯 섬의 문제를 섞어 하트 3개가 다 떨어질 때까지 풀어요
