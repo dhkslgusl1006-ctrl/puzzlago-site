@@ -64,9 +64,9 @@ const tOf = (level, mode) => spanT(level / RAMP, mode);
    - 벌집섬은 문제마다 찾을 단어 수(goal)가 정해져 있어요.
    - 끝낸 문제는 S.course 에 저장해서, 나갔다 와도 같은 날이면 이어서 풀어요. */
 const ROUNDS = [
-  { name: '첫 물결', to: '첫 물결로', goal: 3, hook: '발을 담그면 항해가 시작돼요' },
-  { name: '거센 물살', to: '거센 물살로', goal: 4, hook: '물살이 세져요. 노를 꽉 잡아요' },
-  { name: '폭풍의 눈', to: '폭풍의 눈으로', goal: 5, hook: '마지막 관문이에요. 뚫고 나가 볼까요?' }
+  { name: '첫 물결', to: '첫 물결로', goal: 2, hook: '발을 담그면 항해가 시작돼요' },
+  { name: '거센 물살', to: '거센 물살로', goal: 3, hook: '물살이 세져요. 노를 꽉 잡아요' },
+  { name: '폭풍의 눈', to: '폭풍의 눈으로', goal: 4, hook: '마지막 관문이에요. 뚫고 나가 볼까요?' }
 ];
 const ROUND_BONUS = 20; // 3문제를 다 풀면 평균 점수에 더해 줘요. 한 번쯤 틀려도 별 3개를 받을 수 있어요
 // 오늘의 문제 자리: 첫 물결 0, 거센 물살 1, 일요일 보물 지도 2, 폭풍의 눈 3. 벌집섬은 보물 지도에 안 나와서 자리가 3개예요
@@ -358,6 +358,9 @@ const pick = (ctx, arr, diff) => {
 };
 // 새싹 모드는 어린이 문제(content/easy), 나무·숲 모드는 성인 문제(content)를 써요
 const kid = ctx => ctx.mode === 'sprout';
+// 성인 문제는 쉬운 쪽 60%만 내요. 낱말 문제는 까다로운 @3 을 빼고, 암호와 저울은 난이도에 EASE(0.6)를 곱해요
+const EASE = window.PZ_GEN.EASE;
+const easier = list => list.filter(x => x.d !== 3);
 // 단계(0~1)에 따라 a에서 b까지 커지는 정수
 const lerpI = (t, a, b) => Math.round(a + (b - a) * Math.min(1, Math.max(0, t)));
 const jamoCost = w => split(w).reduce((n, j) => n + 1 + ('ㄲㄸㅃㅆㅉㅘㅙㅚㅝㅞㅟㅢㅒㅖㅑㅕㅛㅠ'.includes(j) ? 1 : 0), 0) + [...w].filter(ch => (ch.charCodeAt(0) - 0xAC00) % 28 > 0).length;
@@ -376,9 +379,11 @@ const HIVES = window.PZ_DATA?.hives || [
   { c: 'O', o: 'RSTHEN', golden: ['THRONES', 'HORNETS', 'SHORTEN'], w: 'HORSE SHORT STONE NOTE TONE NOSE HOSE ROSE SORE STORE SNORE HERO HORN THORN NORTH OTHER THOSE SHOE SHOT ONSET HONEST HORNET THRONE TORN SNOT HOST POST NEST ROOT SOON NOON TOOTH SOOTH THRONES HORNETS SHORTEN HOT NOT ONE TOE ROT SON TON NOR ORE HOE' }
 ];
 MOD.hive = ctx => {
-  const minLen = kid(ctx) ? 3 : 5;
+  const minLen = kid(ctx) ? 3 : 4;
   const fits = P => { const st = new Set(P.c + P.o); return P.w.split(' ').filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => st.has(ch))).length; };
-  const P = pick(ctx, HIVES, P => -fits(P)), set = new Set((P.c + P.o).split(''));
+  // 성인은 찾을 단어가 많은 쪽 60% 벌집만 써요 (tools/schedule.mjs 와 같은 규칙)
+  const pool = kid(ctx) ? HIVES : HIVES.map((P, i) => [-fits(P), i, P]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, Math.ceil(HIVES.length * EASE)).map(z => z[2]);
+  const P = pick(ctx, pool, P => -fits(P)), set = new Set((P.c + P.o).split(''));
   const words = [...new Set(P.w.split(' '))].filter(w => w.length >= minLen && w.includes(P.c) && [...w].every(ch => set.has(ch)));
   // 열쇠 단어: 7글자를 모두 쓰는 단어 하나를 뜻풀이로 알려 줘요. 맞히면 목표 수를 채우지 않아도 통과예요
   const keys = window.PZ_DATA?.hiveKeys || {}, key = kid(ctx) ? '' : P.golden.find(g => keys[g]) || '';
@@ -474,10 +479,10 @@ const JAMO_WORDS = window.PZ_DATA?.easy?.jamo || [
   { w: '수박', h: '여름에 먹는 줄무늬 과일' }, { w: '눈사람', h: '겨울에 눈을 굴려 만들어요' }, { w: '도서관', h: '책을 빌리는 곳' }, { w: '해바라기', h: '해를 따라 고개를 돌리는 꽃' }
 ];
 MOD.jamo = (ctx, mini) => {
-  const pool = kid(ctx) ? JAMO_WORDS.filter(x => x.w.length <= 2) : window.PZ_DATA?.jamo || JAMO_WORDS;
+  const pool = kid(ctx) ? JAMO_WORDS.filter(x => x.w.length <= 2) : easier(window.PZ_DATA?.jamo || JAMO_WORDS);
   const P = pick(ctx, pool, x => (x.d || 0) * 1000 + jamoCost(x.w)), ans = split(P.w);
   ctx.answer = P.w;
-  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 2, 5));
+  const decoy = shuffle('ㄱㄴㄹㅁㅂㅅㅇㅈㅏㅓㅗㅜㅣ'.split('').filter(j => !ans.includes(j)), ctx.rng).slice(0, ctx.mode === 'sprout' ? lerpI(ctx.t / 0.6, 0, 1) : lerpI(ctx.t, 1, 3));
   const tiles = shuffle(ans.concat(decoy).map((j, i) => ({ j, i })), ctx.rng);
   let seq = [], wrong = 0, hints = 0, solved = false;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
@@ -532,7 +537,7 @@ const triangle = (v, mid) => `<svg viewBox="0 0 150 128" style="width:100%;max-w
   <text x="75" y="92" text-anchor="middle" font-family="Jua" font-size="28" fill="#12363D" ${mid === '?' ? 'class="q"' : ''}>${mid}</text></svg>`;
 const ruleCipher = (ctx, mini) => {
   const turn = ctx.isRun || mini ? null : (ctx.level || 0) + (ctx.round || 0);
-  const P = freshGen(ctx, () => window.PZ_GEN.cipher(ctx.rng, ctx.t || 0, turn), 'cipher'), ans = String(P.ans);
+  const P = freshGen(ctx, () => window.PZ_GEN.cipher(ctx.rng, (ctx.t || 0) * EASE, turn), 'cipher'), ans = String(P.ans);
   ctx.answer = `${ans} (${P.rule})`;
   const eq = (v, res) => `<div class="eq" style="min-height:52px"><span>${v[0]} ◎ ${v[1]}</span><span>=</span><span ${res === '?' ? 'class="q" style="color:var(--gold)"' : ''}>${res}</span></div>`;
   const view = {
@@ -592,7 +597,7 @@ MOD.scale = (ctx, mini) => {
     P = { eqs: [[[['apple', k]], [['kg', k * a]]]], q: '사과', ans: a, hint: `사과 ${k}개가 ${k * a}kg이니 ${k === 2 ? '반으로' : '똑같이 셋으로'} 나눠요` };
   } else {
     // 성인 문제: puzzles.js 가 만든 연립방정식
-    P = freshGen(ctx, () => window.PZ_GEN.scale(ctx.rng, t), 'scale');
+    P = freshGen(ctx, () => window.PZ_GEN.scale(ctx.rng, t * EASE), 'scale');
     P = { ...P, eqs: P.eqs.map(e => e.map(s => s.map(([f, c]) => [f === 'kg' ? f : FRUITS[f], c]))) };
   }
   const { q, ans } = P, one = q.includes('+') ? `${q}의 무게` : `${q} 1개`;
@@ -625,11 +630,11 @@ const CHOSUNG = window.PZ_DATA?.easy?.chosung || [
   { c: 'ㅂㅎㄱ', a: '비행기', cl: ['공항에서 타요', '날개가 있어요', '하늘 위 구름을 지나요'] }
 ];
 MOD.chosung = (ctx, mini) => {
-  const pool = kid(ctx) ? CHOSUNG : window.PZ_DATA?.chosung || CHOSUNG;
+  const pool = kid(ctx) ? CHOSUNG : easier(window.PZ_DATA?.chosung || CHOSUNG);
   const P = pick(ctx, pool, x => (x.d || 0) * 1000 + x.a.length);
   ctx.answer = P.a;
-  // 첫 단계에서는 단서를 하나 더 공짜로 보여 줘요
-  let shown = ctx.isRun ? P.cl.length : Math.min(P.cl.length, (ctx.mode === 'sprout' ? 2 : 1) + ((ctx.t || 0) < 0.25 ? 1 : 0)), wrong = 0, hints = 0;
+  // 단서 2개로 시작하고, 첫 단계에서는 3개를 모두 공짜로 보여 줘요
+  let shown = ctx.isRun ? P.cl.length : Math.min(P.cl.length, 2 + ((ctx.t || 0) < 0.25 ? 1 : 0)), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:12px';
   host.innerHTML = `<div class="jua" style="font-size:${P.a.length > 4 ? 40 : 56}px;text-align:center;letter-spacing:8px;color:var(--teal)">${P.c}</div>
     <section class="card list" id="clues"></section><button class="btn line" id="more">단서 더 보기 (−20점)</button>
@@ -667,7 +672,7 @@ const EMOJI = window.PZ_DATA?.easy?.emoji || [
   { e: '🐸 + 🥚 + 🤔', a: '개구리 올챙이 적 생각 못 한다', o: ['우물 안 개구리', '개구리가 알을 낳는다', '닭이 먼저냐 달걀이 먼저냐'] }
 ];
 MOD.emoji = (ctx, mini) => {
-  const P = pick(ctx, kid(ctx) ? EMOJI : window.PZ_DATA?.emoji || EMOJI, x => (x.d || 0) * 1000 + x.a.length);
+  const P = pick(ctx, kid(ctx) ? EMOJI : easier(window.PZ_DATA?.emoji || EMOJI), x => (x.d || 0) * 1000 + x.a.length);
   ctx.answer = P.a;
   let opts = shuffle([P.a].concat(kid(ctx) ? P.o.slice(0, 2) : P.o), ctx.rng), off = new Set(), wrong = 0, hints = 0;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';

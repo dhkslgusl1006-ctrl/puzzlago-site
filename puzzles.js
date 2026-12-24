@@ -5,6 +5,7 @@
 {
 const int = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
 const from = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+const EASE = 0.6; // 성인 문제 난이도. 이용자 의견에 따라 처음(1)의 60%까지만 올라가요
 const tierOf = t => t < 0.34 ? 1 : t < 0.67 ? 2 : 3;
 const eul = n => n + ('1036780'.includes(String(n).slice(-1)) ? '을' : '를'); // 3을, 2를
 const okAns = v => Number.isInteger(v) && v >= 1 && v <= 999;
@@ -149,14 +150,16 @@ const mix = seed => { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; l
 // 암호와 저울은 문제를 만들어 내요. 첫 주부터 차례로 다시 만들어 보며, 이미 나온 문제가 또 나오면 새로 만들어요
 const genId = x => JSON.stringify([x.kind, x.rows || x.shown || x.eqs, x.q || 0]);
 const dailyCache = {};
+// ts 는 줄이기 전 난이도예요. 12월 24일(목)에 이미 나간 저울 3문제만 그대로 두고, 나머지는 EASE 를 곱해 만들어요
 function dailyMade(kind, ts, week, slot) {
   const c = dailyCache[kind + ts] ??= { seen: new Set(), made: [] };
   for (let k = c.made.length; k <= week * 4 + slot; k++) {
     const w = Math.floor(k / 4), i = k % 4;
+    const t = kind === 'scale' && !w && i !== 2 ? ts[i] : ts[i] * EASE;
     let P;
     for (let n = 0; n < 60; n++) {
       const rng = mix(k * 1009 + n * 7919 + (kind === 'scale' ? 500009 : 0));
-      P = kind === 'scale' ? scale(rng, ts[i]) : cipher(rng, ts[i], w + [0, 1, 0, 2][i]);
+      P = kind === 'scale' ? scale(rng, t) : cipher(rng, t, w + [0, 1, 0, 2][i]);
       if (!c.seen.has(genId(P))) break;
     }
     c.seen.add(genId(P)); c.made.push(P);
@@ -164,5 +167,5 @@ function dailyMade(kind, ts, week, slot) {
   return c.made[week * 4 + slot];
 }
 
-window.PZ_GEN = { cipher, scale, tierOf, det, weekNo, dailyMade, genId };
+window.PZ_GEN = { EASE, cipher, scale, tierOf, det, weekNo, dailyMade, genId };
 }
