@@ -19,16 +19,19 @@
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: !native, storageKey: 'puzzlago.auth' }
   });
   // 앱: 외부 브라우저에서 로그인하고 돌아온 주소를 받아 세션으로 바꿔요
-  let lastCode = '';
+  const returned = new Set();
   const onReturn = async url => {
     if (!url || !/^com\.puzzlago\.app:\/\/login\/?\?/.test(url)) return;
-    try { await P.Browser.close(); } catch (e) { }
     const q = new URL(url).searchParams;
     const code = q.get('code');
-    if (!code || code === lastCode) { if (q.get('error')) window.dispatchEvent(new CustomEvent('pz-login-failed')); return; }
-    lastCode = code;
-    const { error } = await sb.auth.exchangeCodeForSession(code);
-    if (error) window.dispatchEvent(new CustomEvent('pz-login-failed'));
+    if (!code || returned.has(code)) { if (q.get('error')) window.dispatchEvent(new CustomEvent('pz-login-failed')); return; }
+    returned.add(code);
+    try { await P.Browser.close(); } catch {}
+    if (returned.size > 10) returned.delete(returned.values().next().value);
+    try {
+      const { error } = await sb.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+    } catch { window.dispatchEvent(new CustomEvent('pz-login-failed')); }
   };
   if (native) {
     P.App.addListener('appUrlOpen', e => onReturn(e && e.url));
@@ -66,7 +69,13 @@
     enabled: true,
     call,
     signIn,
-    signOut: () => sb.auth.signOut(),
+    async signOut(id) {
+      const {data,error} = await sb.auth.getSession();
+      if (error) throw error;
+      if (!data.session) return;
+      if (data.session.user.id !== id) throw Error('session changed');
+      return sb.auth.signOut({scope:'local'});
+    },
     // onAuthStateChange 안에서 바로 서버를 부르면 멈출 수 있어서 다음 차례로 미뤄요
     onAuth: cb => sb.auth.onAuthStateChange((ev, s) => setTimeout(() => cb(ev, s ? s.user : null), 0)),
     provider: u => (u && u.app_metadata && u.app_metadata.provider) || ''

@@ -179,18 +179,21 @@ function keepJournal(id) {
 }
 function leaveAccount(erase = false) {
   const id = me?.id || S.owner;
+  let cleaned = true;
   try {
     if (id) {
       if (erase) localStorage.removeItem(journalKey(id));
       else keepJournal(id);
     }
-  } catch { if (!erase) { storageFailed(); return false; } }
+  } catch { storageFailed(); if (!erase) return false; cleaned = false; }
   clearTimeout(me?.retry);
   me = null;
   S = Object.assign(fresh(), { age: S.age, mode: S.mode });
-  save();
+  if (!save()) {
+    try { localStorage.removeItem(KEY); } catch { cleaned = false; }
+  }
   go('home');
-  return true;
+  return cleaned;
 }
 const pendingRecord = j => j.record || S.log[j.p_day] || {
   i:j.p_island, score:j.p_score, stars:starsOf(j.p_score, j.mode || S.mode)
@@ -226,14 +229,14 @@ const refresh = () => {
   ({home:renderHome, island:renderIsland, archive:renderArchive, rewards:renderRewards, account:renderAccount, ranking:renderRanking})[view]?.();
 };
 const rpc = async (owner, fn, args) => {
-  if (!owner || me !== owner) throw Error('session changed');
+  if (!owner || me !== owner || owner.closing) throw Error('session changed');
   const st = await Cloud.call(fn, args, owner.id);
   if (me !== owner) throw Error('session changed');
   return st;
 };
 const sync = async (fn, args) => {
   const owner = me;
-  if (!owner?.ready) return;
+  if (!owner?.ready || owner.closing) return;
   try {
     const st = await rpc(owner, fn, args);
     applyServer(st, owner); refresh(); return st;
@@ -270,7 +273,7 @@ function retryLater(owner) {
 // 한 계정에 한 번만 전송한다. 비동기 응답이 온 뒤에도 같은 계정인지 확인한다.
 function flushPending() {
   const owner = me;
-  if (!owner?.ready) return;
+  if (!owner?.ready || owner.closing) return;
   if (owner.sending) return owner.sending;
   owner.sending = (async () => {
     while (owner === me && S.pending?.length) {
@@ -322,9 +325,9 @@ function flushPending() {
 }
 const guestPayload = () => ({ mode: S.mode, coins: S.coins, streak: S.streak, best: S.best, shields: S.shields, hints: S.hints, hat: S.hat, golden: S.golden, log: {...S.log} });
 async function connect(u) {
-  if (me && me.id !== u.id && !leaveAccount()) return;
+  if (me && me.id !== u.id && !leaveAccount(!!me.deleted)) return;
   if (S.owner && S.owner !== u.id && !leaveAccount()) return;
-  if (me?.ready || me?.connecting) return;
+  if (me?.ready || me?.connecting || me?.closing) return;
   const owner = me ||= { id:u.id, nickname:'', provider:Cloud.provider(u) };
   owner.connecting = true;
   try {
@@ -367,7 +370,7 @@ async function connect(u) {
   } finally { owner.connecting = false; }
 }
 function resumeSync(pull = false) {
-  if (!me) return;
+  if (!me || me.closing) return;
   if (!me.ready) return connect({id:me.id});
   if (S.pending?.length || S.modeDirty || me.sending) return flushPending();
   // 포커스·화면 복귀 이벤트가 겹쳐도 한 번만 읽는다. 입력 중인 폼은 그대로 둔다.
@@ -406,7 +409,7 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
+function go(v) { if (me?.closing) return; clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
@@ -1337,7 +1340,7 @@ function renderRewards() {
 }
 
 /* 내 계정: 손님이면 저장 안내, 로그인했으면 닉네임·로그아웃·계정 삭제 */
-let delArm = false;
+
 function renderAccount() {
   view = 'account';
   const pname = { kakao: '카카오', google: '구글', apple: 'Apple' }[me?.provider] || '';
@@ -1354,8 +1357,8 @@ function renderAccount() {
       <div style="justify-content:space-between"><span>코인</span><b>${S.coins}</b></div>
       <div style="justify-content:space-between"><span>모은 별</span><b>${S.stars}</b></div></section>
     <p class="note" style="margin:0">계정에 저장된 기록은 다른 기기에서도 이어져요. 저장 대기 중이거나 기기에만 남은 풀이는 로그아웃 후에도 이 기기에 보관하며 같은 계정으로 다시 로그인하면 볼 수 있어요.</p>
-    <button class="btn line" id="logout">로그아웃</button>
-    <button class="btn" id="del" style="color:var(--bad);font-size:14px;font-weight:500;min-height:44px">${delArm ? '한 번 더 누르면 계정과 모든 기록이 지워져요' : '계정 삭제'}</button>`;
+    <button class="btn line" id="logout">이 기기에서 로그아웃</button>
+    <button class="btn" id="del" style="color:var(--bad);font-size:14px;font-weight:500;min-height:44px">계정 삭제</button>`;
   else if (!canAccount()) body = `
     <section class="card" style="display:flex;flex-direction:column;gap:8px">
       <b style="font-size:17px">계정 저장은 만 14세부터 할 수 있어요</b>
@@ -1381,27 +1384,65 @@ function renderAccount() {
     if (!v || v.length > 12) return toast('이름은 1~12글자로 써 주세요');
     try { const owner = me; applyServer(await rpc(owner,'pz_set_nickname', { p_name: v }),owner); toast('이름을 바꿨어요'); } catch (e) { toast('이름을 바꾸지 못했어요'); }
   };
-  if ($('#logout')) $('#logout').onclick = async () => {
-    const owner = me;
-    if (!owner || owner.connecting || owner.sending) return toast('기록을 저장한 뒤 다시 시도해 주세요');
+  const owner = me;
+  if (owner) {
+    $('#logout').onclick = () => closeAccount(owner, false);
+    $('#del').onclick = () => {
+      if (me !== owner || owner.closing || view !== 'account') return;
+      view = 'deleteAccount';
+      app.innerHTML = `${header('계정 삭제','account')}
+        <div class="pad"><section class="card" style="display:grid;gap:16px">
+          <b>${esc(owner.nickname || '내 계정')} 계정을 삭제할까요?</b>
+          <p style="margin:0">퍼즐라고의 별명, 풀이 기록, 섬 성장, 보상과 랭킹이 사라져요. 이 기기에 남은 미전송 기록도 삭제되며 복구할 수 없어요.</p>
+          <p class="note">카카오·구글 등 원래 로그인 계정은 유지돼요. 다른 기기에 남은 기록은 해당 기기에서 지워 주세요.</p>
+          <button class="btn line" data-go="account" id="cancelDelete">취소하고 돌아가기</button>
+          <button class="btn" style="color:var(--bad)" id="confirmDelete">계정과 기록 영구 삭제</button>
+        </section></div>`;
+      bindNav();
+      $('#cancelDelete').onclick = () => go('account');
+      const confirm = $('#confirmDelete');
+      confirm.onclick = () => {
+        if (view === 'deleteAccount' && confirm === $('#confirmDelete')) return closeAccount(owner,true);
+      };
+      $('#cancelDelete').focus?.();
+    };
+  }
+}
+
+async function closeAccount(owner, erase) {
+  if (owner !== me || owner.closing || view !== (erase ? 'deleteAccount' : 'account')) return;
+  if (owner.connecting || owner.sending || owner.reading) return toast('기록 동기화가 끝나면 다시 시도해 주세요');
+  if (!erase) {
     try { keepJournal(owner.id); } catch { storageFailed(); return; }
-    try {
-      const result = await Cloud.signOut();
-      if (result?.error) throw result.error;
-      if (me === owner && !leaveAccount()) return;
-      toast('로그아웃했어요');
-    } catch { toast('로그아웃하지 못했어요. 연결을 확인하고 다시 시도해 주세요'); }
-  };
-  if ($('#del')) $('#del').onclick = async () => {
-    if (!delArm) { delArm = true; return renderAccount(); }
-    delArm = false;
-    const owner = me;
-    try { await rpc(owner,'pz_delete_account'); } catch { return toast('계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요'); }
-    owner.deleted = true;
-    try { await Cloud.signOut(); } catch {}
-    if (me === owner) leaveAccount(true);
-    toast('계정과 기록을 모두 지웠어요');
-  };
+  }
+  owner.closing = true;
+  clearTimeout(owner.retry);
+  view = 'closing';
+  app.innerHTML = `<div class="pad"><p role="status">${erase ? '계정을 삭제하고 있어요' : '로그아웃하고 있어요'}</p></div>`;
+  try {
+    if (erase) {
+      await Cloud.call('pz_delete_account', {}, owner.id);
+      if (owner !== me) {
+        localStorage.removeItem(journalKey(owner.id));
+        return;
+      }
+      owner.deleted = true;
+    }
+    const result = await Cloud.signOut(owner.id);
+    if (result?.error) throw result.error;
+  } catch {
+    if (owner !== me) return;
+    if (owner.deleted) {
+      leaveAccount(true);
+      return toast('서버 계정은 삭제됐어요. 이 기기의 사이트 데이터나 앱 데이터를 지워 주세요');
+    }
+    owner.closing = false;
+    renderAccount();
+    if (owner.failed) retryLater(owner);
+    return toast(erase ? '삭제를 확인하지 못했어요. 연결을 확인해 주세요' : '로그아웃하지 못했어요. 연결을 확인하고 다시 시도해 주세요');
+  }
+  if (owner.cleanupFailed || (me === owner && !leaveAccount(erase))) return toast('이 기기에 기록이 남아 있어요. 사이트 데이터나 앱 데이터를 지워 주세요');
+  if (!me) toast(erase ? '퍼즐라고 계정과 기록을 삭제했어요' : '로그아웃했어요');
 }
 
 /* 퍼즐라고 플러스 소개 (결제는 Google Play 출시 때 연결) */
@@ -1683,7 +1724,11 @@ if (Cloud.enabled) Cloud.onAuth((ev, u) => {
     if (me?.id !== u.id || !me.ready) connect(u);
     else resumeSync();
   } else if (ev === 'SIGNED_OUT' || (ev === 'INITIAL_SESSION' && S.owner)) {
-    if (me || S.owner) leaveAccount(!!me?.deleted);
+    const owner = me;
+    if (owner || S.owner) {
+      const cleaned = leaveAccount(!!owner?.deleted);
+      if (!cleaned && owner) owner.cleanupFailed = true;
+    }
   }
 });
 }
