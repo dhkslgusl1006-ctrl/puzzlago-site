@@ -47,7 +47,7 @@ const EMBLEM = [
   `<path d="M7 16h26v15H7zM7 16a13 8 0 0 1 26 0M18 21h4v5h-4z" ${G}/>`
 ];
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
-const plusOk = () => !!S.age && S.age.band !== 'child' && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
+const plusOk = () => ['adult','teen','demo'].includes(S.age?.band) && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 전체 · 매일 힌트 3개 · 7일 리포트') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '쉬움' }, { id: 'tree', name: '나무', who: '보통' }, { id: 'forest', name: '숲', who: '어려움' }];
 /* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
@@ -86,9 +86,16 @@ function storageFailed() {
 }
 if (demo) {
   S.age = {band:'demo'};
+  // 개발 체험용 예시만 사용한다. 실제 계정과 저장 기록은 읽지 않는다.
+  for (const [ago,score] of [[1,145],[3,102],[5,116]]) {
+    const d = addDays(today(),-ago);
+    if (d >= '2026-12-21') S.log[d] = {i:weekIdx(d),score,stars:score>=130?3:2};
+  }
+  S.plays = Object.keys(S.log).length;
+  S.stars = Object.values(S.log).reduce((total,r)=>total+r.stars,0);
   const badge = document.createElement('div');
   badge.className = 'demo-badge';
-  badge.innerHTML = '개발용 미리보기 · 기록 저장 안 함　<a href="./">일반 화면</a>';
+  badge.innerHTML = '개발용 예시 · 풀이 기록 저장 안 함　<a href="./">일반 화면</a>';
   document.body.insertBefore(badge,app);
 } else try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch { storageFailed(); }
 const save = () => {
@@ -225,7 +232,13 @@ function applyServer(st, owner) {
 }
 const refresh = () => {
   if (!S.age) return;
-  if (view === 'plus' && plusOk()) return renderPlus();
+  if (view === 'plus' && plusOk()) {
+    const expanded = app.querySelector('.live-report')?.open;
+    renderPlus();
+    const report = app.querySelector('.live-report');
+    if (expanded && report && !demo) report.open = true;
+    return;
+  }
   ({home:renderHome, island:renderIsland, archive:renderArchive, rewards:renderRewards, account:renderAccount, ranking:renderRanking})[view]?.();
 };
 const rpc = async (owner, fn, args) => {
@@ -499,7 +512,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
       if (mode === 'sprout') return true;
       const remaining = extraHints();
       if (remaining) {
-        S.plusHint = {day:today(), used:4-remaining}; save(); hintLbl(); return true;
+        trial.mark('hint'); S.plusHint = {day:today(), used:4-remaining}; save(); hintLbl(); return true;
       }
       if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
       if (S.coins >= 30) { S.coins -= 30; save(); sync('pz_use_hint'); return true; }
@@ -1449,16 +1462,59 @@ async function closeAccount(owner, erase) {
 const Island = window.PZ_ISLAND, Billing = window.PZ_PLUS;
 const previewOn = () => Billing.preview && !!S.plusPreview;
 const isPlus = () => plusOk() && (previewOn() || Billing.active());
+// 로컬 데모에서만 사용자가 켠 뒤 7일간 기능별 사용 일수를 센다.
+const trial = (() => {
+  const key = 'puzzlago.demo.featureDays';
+  const labels = {archive:'4일 이상 지난 퍼즐 완료',hint:'추가 힌트 사용',bonus:'보너스 섬 완료',report:'리포트 열기'};
+  const read = () => {
+    if (!demo) return;
+    try {
+      const info = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!info || !Object.keys(labels).every(k=>Array.isArray(info[k]))) return;
+      const index = dayNum(today()) - dayNum(info.start);
+      if (index>=0 && index<7) return info;
+      localStorage.removeItem(key);
+    } catch {}
+  };
+  const write = info => {
+    try { info ? localStorage.setItem(key,JSON.stringify(info)) : localStorage.removeItem(key); }
+    catch { toast('체험 기록을 저장하거나 지울 수 없어요. 브라우저 설정을 확인해 주세요'); }
+  };
+  function mark(name) {
+    if (!demo || !previewOn()) return;
+    const info = read();
+    if (!info) return;
+    const day = dayNum(today()) - dayNum(info.start);
+    if (!info[name].includes(day)) { info[name].push(day); write(info); }
+  }
+  function panel() {
+    if (!demo) return '';
+    const info = read();
+    return `<section class="card stack"><h2>체험 기록 · 선택</h2>
+      <p class="detail">켜면 이 브라우저에 시작일과 기능별 사용 일수를 기록해요. 외부 전송은 없어요. 7일이 지나면 다음 체험 화면에서 지워요.</p>
+      ${info ? `<b>${info.start}부터 7일간</b>${Object.entries(labels).map(([k,label])=>
+        `<div class="spread"><span>${label}</span><b>${info[k].length}일</b></div>`).join('')}` : ''}
+      <button class="btn line" id="trialToggle">${info?'기록 삭제하고 끄기':'7일간 사용 일수 기록하기'}</button></section>`;
+  }
+  function toggle() {
+    write(read() ? null : {start:today(),archive:[],bonus:[],hint:[],report:[]});
+    renderPlus();
+  }
+  return {mark,panel,toggle};
+})();
 const extraHints = () => isPlus() ? Math.max(0, 3 - (S.plusHint?.day === today() ? S.plusHint.used : 0)) : 0;
 const header = (title, back = 'home') => `<div class="top"><button class="iconbtn" data-go="${back}" aria-label="뒤로">${ICON.back}</button><b>${title}</b><span style="width:44px"></span></div>`;
 const progressBar = p => `<span class="growth-track"><i style="width:${p.percent}%"></i></span>`;
 const distance = p => p.next ? `${p.next[1]}까지 ${p.next[0]-p.days}일` : '모든 단계를 완성했어요!';
+const firstWeek = days => `<span class="first-week" aria-label="누적 ${days}일, 7일 목표">
+  ${[1,2,3,4,5,6,7].map(n=>`<span class="${n<=days?'reached':''} ${[1,3,7].includes(n)?'goal':''}">${n<=days?'✓':n}</span>`).join('')}
+</span>`;
 function islandCard(result = false) {
   const p = Island.progress(S);
   const unlocked = result && Island.stages[p.level][0] === p.days;
-  return `<button class="growth card" data-go="island">${Island.art(p.level)}
-    <span style="flex:1"><small>${unlocked ? '새로운 모습이 열렸어요!' : '나만의 섬 · 누적 ' + p.days + '일'}</small>
-    <strong>${p.name}</strong>${progressBar(p)}<small>${distance(p)}</small></span><b>›</b></button>`;
+  return `<button class="growth card" data-go="island" ${unlocked?'data-unlocked="true"':''}>${Island.art(p.level)}
+    <span style="flex:1"><small>${unlocked ? '새로운 모습이 열렸어요! · 누적 ' + p.days + '일' : '나만의 섬 · 누적 ' + p.days + '일'}</small>
+    <strong>${p.name}</strong>${p.days<7 ? firstWeek(p.days) : progressBar(p)}<small>${distance(p)}</small></span><b>›</b></button>`;
 }
 function renderIsland(selected) {
   const p = Island.progress(S), level = selected ?? p.level, [n,name] = Island.stages[level];
@@ -1468,14 +1524,19 @@ function renderIsland(selected) {
         <div class="spread"><h1>${name}</h1><span class="tag solid">${level === p.level ? '현재 모습' : level > p.level ? '미리 보기' : '달성 완료'}</span></div>
         <p class="detail">${level > p.level ? `앞으로 ${n-p.days}일 더 풀면 이 모습으로 자라요.` : level < p.level ? '지나온 섬의 모습이에요.' : distance(p)}</p>
       </div></section>
+    ${p.days<7 ? `<section class="card stack"><div class="spread"><h2>첫 7일의 여정</h2><b class="count">${p.days} / 7일</b></div>
+      ${firstWeek(p.days)}<p class="detail">1일에 작은 무인도, 3일에 야자수, 7일에 오두막이 생겨요. 연속으로 풀지 않아도 돼요.</p></section>` : ''}
+    ${S.log[today()] ? '<p class="note">오늘의 성장을 마쳤어요. 내일 또 만나요!</p>' : '<button class="btn main" id="grow">오늘의 섬 풀기</button>'}
     <div><div class="spread"><h2>섬 성장 기록</h2><b class="count">누적 ${p.days}일</b></div>
       ${progressBar(p)}<p class="detail">오늘의 섬을 끝내면 하루씩 쌓여요. 쉬어도 섬은 그대로예요. 아래 단계를 눌러 모습을 살펴보세요.</p></div>
     <div class="route">${Island.stages.map(([d,label],i)=>`<button data-stage="${i}" aria-pressed="${i===level}" class="${i<=p.level?'earned':''}"><small>${i<=p.level?'✓ ':''}${d?d+'일':'시작'}</small>${label}</button>`).join('')}</div>
-    ${S.log[today()] ? '<p class="note">오늘의 성장을 마쳤어요. 내일 또 만나요!</p>' : '<button class="btn main" id="grow">오늘의 섬 풀기</button>'}
     <button class="btn line" data-go="archive">지난 섬 다시 풀기</button>
     ${plusBanner()}</div>${tabsNav('island')}`;
   bindNav();
-  app.querySelectorAll('[data-stage]').forEach(b => b.onclick = () => renderIsland(+b.dataset.stage));
+  app.querySelectorAll('[data-stage]').forEach(b => b.onclick = () => {
+    renderIsland(+b.dataset.stage);
+    app.querySelector('.isle-picture').scrollIntoView?.({block:'nearest'});
+  });
   const grow = app.querySelector('#grow');
   if (grow) grow.onclick = () => startPlay(weekIdx(today()));
 }
@@ -1506,17 +1567,40 @@ function renderArchive() {
   app.querySelector('#older').onclick = () => { archivePage++; go('archive'); };
   app.querySelector('#newer').onclick = () => { archivePage--; go('archive'); };
 }
-function weekReport() {
+function weekReport(sample = false) {
   const dates = Array.from({length:7},(_,i)=>addDays(today(),i-6));
-  const records = dates.map(d=>S.log[d]).filter(Boolean);
+  const log = sample ? Object.fromEntries([95,null,135,105,null,125,155].map((score,i)=>
+    [dates[i],score && {score,stars:score>=130?3:2}])) : S.log;
+  const records = dates.map(d=>log[d]).filter(Boolean);
   const avg = records.length ? Math.round(records.reduce((v,r)=>v+r.score,0)/records.length) : 0;
   const max = Math.max(1,...records.map(r=>r.score));
-  return `<section class="card stack"><div class="spread"><h2>최근 7일 리포트</h2><b class="count">${records.length}일 완료</b></div>
-    <div class="report">${dates.map(d=>`<span>${S.log[d]?.score??'–'}<i class="${S.log[d]?'':'empty'}" style="height:${Math.max(4,(S.log[d]?.score||0)*50/max)}px"></i>${ISLANDS[weekIdx(d)].day}</span>`).join('')}</div>
-    <p class="detail">${records.length?'완료한 날 평균 '+avg+'점 · 별 '+records.reduce((v,r)=>v+r.stars,0)+'개':'오늘의 섬을 끝내면 점수와 별이 표시돼요.'}</p></section>`;
+  const best = dates.find(d=>log[d]?.score===max);
+  const prev = dates.filter(d=>log[addDays(d,-7)]).length;
+  return `<section class="card stack"><div class="spread"><h2>${sample?'리포트 예시':'최근 7일 리포트'}</h2><b class="count">${records.length}일 완료</b></div>
+    <p class="detail">${sample?'가상 점수로 만든 예시예요.':dates[0].slice(5).replace('-','.')+' ~ '+dates[6].slice(5).replace('-','.')+' · 오늘 포함'}</p>
+    <div class="report">${dates.map(d=>`<span>${log[d]?.score??'–'}<i class="${log[d]?'':'empty'}" style="height:${Math.max(4,(log[d]?.score||0)*50/max)}px"></i>${ISLANDS[weekIdx(d)].day}</span>`).join('')}</div>
+    <p class="detail">${records.length?'평균 '+avg+'점 · 별 '+records.reduce((v,r)=>v+r.stars,0)+'개':'오늘의 섬을 끝내면 점수와 별이 표시돼요.'}</p>
+    ${best?`<b>최고 점수 · ${ISLANDS[weekIdx(best)].name} ${max}점</b>`:''}
+    ${!sample && prev ? `<p class="detail">이전 7일은 ${prev}일, 최근 7일은 ${records.length}일 풀었어요.</p>`:''}
+  </section>`;
+}
+const benefits = [
+  ['지난 섬 다시 풀기','최근 3일','전체 날짜'],
+  ['힌트','기본 힌트','하루 3개 더'],
+  ['보너스 섬','—','매주 5문제'],
+  ['7일 리포트','—','점수와 별']
+];
+function comparePlus() {
+  return `<section class="card stack"><h2>무료와 플러스 비교</h2>
+    <table class="compare-plus"><thead><tr><th scope="col">혜택</th><th scope="col">무료</th><th scope="col">플러스</th></tr></thead>
+    <tbody>${benefits.map(([name,free,plus])=>`<tr><th scope="row">${name}</th><td>${free}</td><td>${plus}</td></tr>`).join('')}</tbody></table>
+    <p class="detail">오늘의 퍼즐과 섬 성장은 계속 무료예요. 새싹 모드의 힌트도 무료예요.</p>
+    <details class="sample-report"><summary>7일 리포트 예시 보기</summary>${weekReport(true)}</details></section>`;
 }
 const bonusDay = () => addDays(today(), -((weekIdx(today())+2)%7));
 function replayResult(idx, day, res) {
+  if (!day) trial.mark('bonus');
+  else if (day < addDays(today(),-3)) trial.mark('archive');
   const back = day ? 'archive' : 'plus';
   view = 'replayResult';
   app.innerHTML = header(day ? '다시 풀기 완료' : '보너스 섬 완료',back) + `<div class="voyage">
@@ -1533,42 +1617,64 @@ async function billingAction(action, pkg) {
   if (view === 'plus') renderPlus();
   try {
     await pending;
-    if (action !== 'load') toast(Billing.active() ? '플러스 이용권을 확인했어요' : '사용 가능한 이용권이 없어요');
-  } catch(e) {
-    if (action !== 'load') toast(e?.userCancelled || String(e?.code)==='1' ? '구매를 취소했어요' : '스토어 연결을 확인하고 다시 시도해 주세요');
+    if (action !== 'load' && Billing.active()) toast('플러스 이용권을 확인했어요');
+  } catch {
+    // 취소, 승인 대기, 연결 실패 안내는 화면을 다시 그려도 유지한다.
+    if (action !== 'load' && view !== 'plus') toast('플러스에서 결제 상태를 확인해 주세요');
   } finally {
     if (['plus','island','archive','home'].includes(view)) refresh();
   }
 }
 function renderPlus() {
   const active = isPlus(), store = Billing.enabled, busy = Billing.busy;
-  const previewButton = Billing.preview ? `<button class="btn ${active?'line':'gold'}" id="preview">${active?'체험 종료하고 무료로 돌아가기':'결제 없이 플러스 체험하기'}</button>
-    <small>이 PC의 개발 화면에서만 체험할 수 있어요. 결제나 자동 갱신은 없어요.</small>` : '';
+  const previewButton = Billing.preview ? `<button class="btn ${active?'line':'gold'}" id="preview">${active?'체험 종료하기':'플러스 무료 체험'}</button>
+    <small>개발 화면에서만 체험할 수 있어요. 결제나 자동 갱신은 없어요.</small>` : '';
   const offers = Billing.offers;
-  const terms = window.PZ_CONFIG?.termsUrl;
+  const terms = Billing.terms;
+  const notice = {
+    pending:'결제 승인을 기다리고 있어요. 추가 구매 없이 승인 후 다시 확인해 주세요.',
+    cancelled:'구매를 취소했어요. 무료로 계속 이용할 수 있어요.',
+    empty:'복원할 플러스 이용권을 찾지 못했어요. 구매한 스토어 계정을 확인해 주세요.',
+    error:'스토어에 연결하지 못했어요. 결제 내역을 확인한 뒤 다시 확인해 주세요.'
+  }[Billing.status];
   const shop = store ? `<div class="stack">
     ${busy?'<p role="status">스토어 확인 중…</p>':''}
-    ${!active && !busy && offers.length && terms ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${pkg.packageType==='ANNUAL'?'연간':'월간'} 구독하기</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
-    ${!active && !busy && (!offers.length || !terms) ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
+    ${!busy && notice?`<p class="detail" role="status">${notice}</p>`:''}
+    ${!busy && Billing.pending?'<button class="btn line" id="clearPending">스토어에서 결제 취소를 확인했어요</button>':''}
+    ${!active && !busy && !Billing.error && !Billing.pending && offers.length && terms ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${pkg.packageType==='ANNUAL'?'연간':'월간'} 구독하기</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
+    ${!active && !busy && !notice && (!offers.length || !terms) ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
     <small>구독 기간마다 표시된 금액으로 자동 갱신돼요. 스토어 구독 설정에서 해지할 수 있어요.</small>
     <div class="grid g2"><button class="btn line" id="restore" ${busy?'disabled':''}>구매 복원</button><button class="btn line" id="reload" ${busy?'disabled':''}>다시 확인</button></div>
     <a class="mutelink" target="_blank" rel="noopener" href="${window.Capacitor.getPlatform()==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions'}">구독 관리</a>
     <div><a href="privacy.html">개인정보처리방침</a> ${terms?` · <a href="${esc(terms)}">이용약관</a>`:''}</div></div>` : '';
   app.innerHTML = header('퍼즐라고 플러스') + `<div class="voyage">
-    <section class="hero"><div class="spread"><span class="tag solid">${active ? (previewOn()?'플러스 체험 중':'플러스 이용 중'):'PLUS'}</span>${ICON.crown()}</div>
-    <h1 style="margin:14px 0 6px">${active?'오늘은 어떤 섬에 갈까요?':'놓친 섬도 내 속도로'}</h1>
-    <p>${active?'오늘 남은 플러스 힌트 '+extraHints()+' / 3개':'어제의 퍼즐부터 첫 번째 섬까지 다시 만나요.'}</p>
+    <section class="hero plus-hero"><div class="spread"><span class="tag solid">${active ? (previewOn()?'플러스 체험 중':'플러스 이용 중'):'PLUS'}</span>${ICON.crown()}</div>
+    <h1 style="margin:14px 0 6px">${active?'오늘은 어느 섬으로?':'놓친 섬도 천천히'}</h1>
+    <p>${active?'오늘 남은 플러스 힌트 '+extraHints()+' / 3개':'오늘의 퍼즐은 무료로, 지난 섬은 원하는 날에 다시 풀어요.'}</p>
     <button data-go="archive" class="btn white">${active?'지난 섬 모두 보기':'최근 3일 무료로 풀기'}</button></section>
-    ${active ? `<section class="card stack"><div class="spread"><h2>이번 주 보너스 섬</h2>${emblem(6,32)}</div><p class="detail">매주 토요일에 바뀌는 미니 퍼즐 5개예요. 출석과 순위에는 반영되지 않아요.</p><button class="btn mint" id="bonus">보물 지도 도전하기</button></section>${weekReport()}` : `<section class="card list">
-    ${[['지난 섬 전체 이용','첫 공개일부터 어제까지 날짜를 골라 다시 풀어요.'],['하루 힌트 3개','오늘의 섬과 연습에서 코인보다 먼저 써요.'],['주말 보너스 섬','토요일마다 새로운 보물 지도 5문제를 열어요.'],['최근 7일 리포트','요일별 점수와 평균, 모은 별을 한눈에 봐요.'],['광고 없이 즐기기','보상형 광고 버튼도 숨겨요.']].map(([h,d])=>`<div><span class="check">✓</span><div><b>${h}</b><p class="detail">${d}</p></div></div>`).join('')}</section>
-    ${store?'':'<section class="card"><div class="spread"><b>출시 예정 가격</b><span class="count">연간 약 17% 할인</span></div><div class="spread" style="margin-top:10px"><span>월 3,900원</span><span>연 39,000원</span></div><small>현재 이 화면에서는 결제할 수 없어요.</small></section>'}`}
-    ${previewButton}${shop}
+    ${!active ? previewButton : ''}
+    ${active ? `<section class="card stack"><div class="spread"><h2>이번 주 보너스 섬</h2>${emblem(6,32)}</div><p class="detail">매주 토요일에 미니 퍼즐 5개가 열려요. 다음 교체일은 ${addDays(bonusDay(),7).slice(5).replace('-','월 ')}일이에요. 출석과 순위에는 반영되지 않아요.</p><button class="btn mint" id="bonus">보물 지도 도전하기</button></section><details class="live-report"><summary>최근 7일 리포트 보기</summary>${weekReport()}</details>` : comparePlus()}
+    ${!store && !active ? '<section class="card stack"><div class="spread"><b>가격 검토 중</b><span class="count">판매 준비 중</span></div><div class="spread"><span>월 3,900원</span><span>연 39,000원</span></div><small>예상 가격이며 실제 출시 가격은 달라질 수 있어요. 현재 결제는 되지 않아요.</small></section>' : ''}
+    ${shop}
+    ${active ? previewButton : ''}
+    ${trial.panel()}
     <button class="btn line" data-go="home">홈으로</button></div>`;
   bindNav();
   if (active) app.querySelector('#bonus').onclick = () => startPlay(6,null,true);
-  const demo = app.querySelector('#preview');
-  if (demo) demo.onclick = () => { S.plusPreview = !previewOn(); save(); go('plus'); };
+  if (demo) app.querySelector('#trialToggle').onclick = trial.toggle;
+  const report = active && app.querySelector('.live-report');
+  if (report && demo) report.ontoggle = () => {
+    if (!report.open || !report.isConnected) return;
+    trial.mark('report');
+    const panel = app.querySelector('#trialToggle').parentElement;
+    panel.outerHTML = trial.panel();
+    app.querySelector('#trialToggle').onclick = trial.toggle;
+  };
+  const previewButtonEl = Billing.preview && app.querySelector('#preview');
+  if (previewButtonEl) previewButtonEl.onclick = () => { S.plusPreview = !previewOn(); save(); go('plus'); };
   if (store) {
+    const clear = app.querySelector('#clearPending');
+    if (clear) clear.onclick = () => { Billing.clearPending(); billingAction('load'); };
     app.querySelector('#restore').onclick = () => billingAction('restore');
     app.querySelector('#reload').onclick = () => billingAction('load');
     app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>billingAction('buy',offers[+b.dataset.buy]));

@@ -1,6 +1,8 @@
 // 날짜별 완료 기록은 기존 계정 동기화에 포함된다. 별도의 성장 잔액은 저장하지 않는다.
 window.PZ_ISLAND = (() => {
-  const stages = [[0,'모래톱'],[1,'작은 무인도'],[3,'야자수 해변'],[7,'바닷가 오두막'],[14,'등대 언덕'],[30,'작은 마을'],[60,'햇살 항구'],[100,'바다 왕국'],[365,'전설의 섬']];
+  const stages = [[0,'모래톱'],[1,'작은 무인도'],[3,'야자수 해변'],[7,'바닷가 오두막'],[14,'등대 언덕'],[30,'작은 마을'],[60,'햇살 항구'],[100,'바다 왕국'],
+    [130,'꽃길 정원'],[160,'산호 해변'],[190,'하늘 축제'],[220,'갈매기 포구'],
+    [250,'무지개 만'],[280,'돌고래 곶'],[310,'노을 항구'],[340,'달빛 왕국'],[365,'전설의 섬']];
   function progress(state) {
     const days = Math.max(state.plays || 0, Object.keys(state.log).length);
     const level = stages.findLastIndex(([n]) => days >= n);
@@ -8,6 +10,9 @@ window.PZ_ISLAND = (() => {
     return { days, level, name, next, percent: next ? 100 * (days-start)/(next[0]-start) : 100 };
   }
   function art(level) {
+    const days = stages[level][0], night = days >= 340, sunset = days >= 310 && !night;
+    const flower = (x,y,color) => `<g transform="translate(${x} ${y})" stroke-width="1.4">
+      <path d="M0 0v9l5-4" stroke="#187654"/><path d="M-3-3a3 3 0 0 1 6 0a3 3 0 0 1 0 6a3 3 0 0 1-6 0a3 3 0 0 1 0-6" fill="${color}"/><circle r="2" fill="#ffcf61"/></g>`;
     const house = (x,y,s,c) => `<g transform="translate(${x} ${y}) scale(${s})">
       <rect x="-21" y="-24" width="42" height="25" rx="3" fill="#fff6da"/>
       <path d="M-26-23L-8-43H10L26-23Z" fill="${c}"/><path d="M-14-23L1-43"/>
@@ -17,11 +22,13 @@ window.PZ_ISLAND = (() => {
       <path d="M0-53Q-27-80-41-47Q-20-55-7-49Q-32-51-28-26Q-12-44 0-47Q19-42 24-29Q31-48 8-52Q26-58 40-46Q31-74 3-56Q5-75-14-75Z" fill="#2ab687"/>
       <circle cy="-49" r="5" fill="#b96735"/></g>`;
     return `<svg class="seascape" viewBox="0 0 360 204" aria-hidden="true" fill="none" stroke="#193e42" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
-      <path fill="${level===8?'#243e63':'#a5e6eb'}" stroke="none" d="M0 0h360v204H0z"/>
-      <circle cx="287" cy="41" r="22" fill="#ffcf61" stroke="#fffae7" stroke-width="5"/>
+      <path fill="${night?'#243e63':sunset?'#ffb292':days>=280?'#91d6ef':'#a5e6eb'}" stroke="none" d="M0 0h360v204H0z"/>
+      ${days>=250?'<g stroke-width="6"><path d="M8 91a56 56 0 0 1 112 0" stroke="#ff8972"/><path d="M14 91a50 50 0 0 1 100 0" stroke="#ffe18e"/><path d="M20 91a44 44 0 0 1 88 0" stroke="#51c5af"/></g>':''}
+      <circle cx="287" cy="${sunset?84:41}" r="22" fill="${night?'#fff5c2':'#ffcf61'}" stroke="#fffae7" stroke-width="5"/>
       <path d="M25 50q0-11 14-10a17 17 0 0 1 33-3q18-3 18 13zM248 72q0-10 12-10q11-23 25-3q17-1 17 13z" fill="#fffdf4" stroke="none"/>
-      <path d="M108 35q6-2 10 5q3-7 10-6m8-12q5-1 8 4q4-5 8-5" stroke="${level===8?'white':'#346672'}"/>
-      <path fill="#50cbbf" stroke="none" d="M0 103h360v101H0z"/>
+      <path d="M108 35q6-2 10 5q3-7 10-6m8-12q5-1 8 4q4-5 8-5" stroke="${night?'white':'#346672'}"/>
+      ${night?'<circle cx="297" cy="34" r="19" fill="#243e63" stroke="none"/><path d="M182 17h8m-4-4v8m145 44h8m-4-4v8m-90-49h6m-3-3v6" stroke="#fff8b7"/>':''}
+      <path fill="${night?'#277493':sunset?'#53adae':'#50cbbf'}" stroke="none" d="M0 103h360v101H0z"/>
       <path d="M0 103h360M12 124h34m-19 7h7m278-12h27M46 182h26m220 7h36M7 156h17m82 37h12" stroke="#e2fff3"/>
       <ellipse cx="178" cy="147" rx="${level?137:72}" ry="35" fill="#8ce5d5" stroke="#f4fff5" stroke-width="4"/>
       <g transform="translate(177 145) scale(${level?1:0.48} ${level?1:0.6})">
@@ -29,7 +36,7 @@ window.PZ_ISLAND = (() => {
        ${level ? '<path d="M-103-6Q-77-42-36-39Q12-72 56-39Q99-33 102-11Q98 4 50 0Q24-6-8 4Q-88 16-103-6Z" fill="#91d578"/>' : ''}
        <path d="M-65 16h8m69-5h8m54 1h3" stroke="#da9041"/>
       </g>
-      ${level>=8?'<path d="M45 19v14m-7-7h14m164-15v14m-7-7h14m108 33v17m-8-8h16M85 77v9m-5-4h10" stroke="#ffda69" stroke-width="4"/>':''}
+      ${days>=365?'<path d="M45 19v14m-7-7h14m164-15v14m-7-7h14m108 33v17m-8-8h16M85 77v9m-5-4h10" stroke="#ffda69" stroke-width="4"/>':''}
       ${level>=7?'<path d="M132 110V55h-5V40h9v6h8v-6h9v6h8v-6h10v15h-6v55h-33M146 40V15l21 7-21 6" fill="#ffd477"/><path d="M148 65v9" stroke-width="6"/>':''}
       ${level>=4?'<path d="M210 120l8-63h18l8 63Z" fill="#fff9db"/><path d="M216 74h22l2 15h-26zM211 57h32v6h-32zm2-15 14-12 14 12z" fill="#fa785b"/><path d="M218 42h18v15h-18z" fill="#ffd150"/><path d="M227 103v8" stroke-width="6"/>':''}
       ${level>=5?house(185,113,.79,'#5bcabd')+house(224,139,.83,'#ee8851'):''}
@@ -37,6 +44,12 @@ window.PZ_ISLAND = (() => {
       ${level>=3?house(156,139,1.12,'#ff8253'):''}
       ${level>=6?'<path d="M191 142h19l26 33h-28z" fill="#c58b50"/><path d="M199 153h18m-12 11h21m-18 9v9m28-9v8"/><path d="M267 159h52l-10 12h-31z" fill="#fe8352"/><path d="M290 159v-40l23 34h-23" fill="#fffbea"/>':''}
       <path d="M41 143l6-10 8 3 3 9zM52 146l8-7 8 8z" fill="#789da0"/>
+      ${days>=130?flower(71,141,'#ff907d')+flower(85,145,'#fff')+flower(100,141,'#ffc756')+flower(242,134,'#ff907d'):''}
+      ${days>=160?'<path d="M90 195v-19m0 9q-12 0-12-10m12 16q12-1 12-12m-17 4v-11" stroke="#ff846f" stroke-width="5"/>':''}
+      ${days>=190?'<path d="M110 65q37 44 102 6" stroke-width="2"/><path d="M118 73l4 14 9-6m14 5 6 12 8-11m14 0 9 10 5-13m10-4 10 7 3-15" stroke-width="1.7" fill="#ffd479"/>':''}
+      ${days>=220?'<path d="M259 88q7-5 15 3 3-10 12-9m18 14q6-6 13 1 6-9 12-6"/>':''}
+      ${days>=280?'<path d="M10 156q5-21 22-25l-4-7 12 6q9-1 14 5l7 2-3 4q-13-4-19 3l-1 6-7-4q-8 2-14 10" fill="#78add6" stroke-width="2"/><circle cx="48" cy="135" r="1"/><path d="M5 155l8 3 9-2" stroke="#fff"/>':''}
+      ${days>=365?'<path d="M115 34l-6-21 13 9 7-17 9 16 12-10-6 23z" fill="#ffcb4c" transform="translate(70 7) scale(.84)"/><path d="M264 188h54m-21-9h20m-38 16h19" stroke="#ffe18e"/>':''}
       <path d="M130 183q7 6 15 0q7 6 15 0m85 9h12" stroke="#faffef"/>
     </svg>`;
   }

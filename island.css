@@ -87,3 +87,35 @@ nav.tabs{grid-template-columns:repeat(4,1fr)}
   .welcome-options{grid-column:2;grid-row:4}
   .welcome>.note{grid-column:1/-1}
 }
+
+.first-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:center;gap:3px;margin:7px 0}
+.first-week>span{display:grid;place-items:center;justify-self:center;width:min(100%,28px);aspect-ratio:1;border-radius:50%;font-size:12px;font-weight:700;background:var(--sand);color:var(--ink)}
+.first-week .goal{background:#ffdf9e;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.first-week .reached{background:var(--teal);color:white}
+.first-week .goal.reached{background:var(--mint);color:var(--ink)}
+.growth[data-unlocked]{background:#fff3d7;border-color:var(--teal)}
+.growth[data-unlocked] strong{color:var(--teal)}
+@media(prefers-reduced-motion:no-preference){
+  .growth[data-unlocked] .seascape{animation:isle-rise .6s ease-out}
+  @keyframes isle-rise{0%{transform:translateY(6px) scale(.88)}60%{transform:translateY(-3px) scale(1.04)}}
+}
+.compare-plus{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;word-break:keep-all}
+.compare-plus th,.compare-plus td{padding:11px 3px;text-align:center;border-bottom:1px solid var(--sand)}
+.compare-plus th:first-child{width:39%;text-align:left}
+.compare-plus tr>:last-child{color:var(--teal);font-weight:700;background:var(--mintbg)}
+.compare-plus thead tr>:last-child{border-radius:10px 10px 0 0;background:var(--teal);color:white}
+.sample-report summary{cursor:pointer;color:var(--teal);font-size:14px;font-weight:700;padding:13px 0}
+.sample-report .card{box-shadow:none;background:var(--mintbg);border:0;padding:12px}
+.voyage .report{gap:4px}
+.voyage .report span{min-width:0}
+
+.live-report>summary{padding:14px 16px;background:var(--mintbg);color:var(--teal);font-weight:700;cursor:pointer;border:var(--b);border-radius:var(--r-md)}
+.live-report[open]>summary{margin-bottom:10px}
+.plus-hero h1,.voyage .btn{word-break:keep-all;text-wrap:balance}
+.plus-hero .spread>svg path{fill:#ffda86;opacity:1}
+@media(max-width:375px){
+  .voyage .plus-hero{padding:16px}
+  .voyage .plus-hero h1{font-size:22px}
+  .voyage .btn{font-size:16px;padding-inline:9px}
+  .compare-plus{font-size:12px}
+}
