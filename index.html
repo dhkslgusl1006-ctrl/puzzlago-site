@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>퍼즐라고</title>
 <meta name="claude:search" content="퍼즐라고는 요일마다 다른 섬의 퍼즐을 하루 한 번 푸는 모바일 웹 게임입니다. 영어 알파벳 벌집 단어 만들기, 한글 자모 조립, 도형 암호, 숫자 저울, 초성 퀴즈, 이모지 속담 맞히기, 일요일 보물 지도가 있습니다. 크림색 종이 바탕에 청록, 민트, 주황 색을 쓰고 별, 코인, 연속 출석, 배지 보상이 있습니다. 데일리 퍼즐, 단어 게임, 두뇌 트레이닝.">
 <meta name="description" content="퍼즐라고는 매일 하나씩 푸는 단어·숫자 퍼즐 게임이에요. 영어 알파벳 벌집, 한글 자모 조립, 도형 암호, 초성 퀴즈, 이모지 속담까지 요일마다 다른 섬에 도전하고 별과 코인을 모아요.">
@@ -25,8 +25,14 @@
 {"@type":"Organization","name":"퍼즐라고","url":"https://puzzlago.com/","logo":"https://puzzlago.com/icon.png"},
 {"@type":"VideoGame","name":"퍼즐라고","url":"https://puzzlago.com/","genre":["Puzzle","Word game"],"gamePlatform":["Web browser","Android"],"applicationCategory":"Game","inLanguage":"ko-KR","offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"description":"요일마다 다른 섬의 단어·숫자 퍼즐을 하루 한 번 푸는 게임"}]}
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script>
+if (!window.Capacitor?.isNativePlatform?.()) {
+  const fonts = document.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = 'https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap';
+  document.head.appendChild(fonts);
+}
+</script>
 <style>
 /* 퍼즐라고 디자인: 인쇄한 보드게임 판처럼. 단색, 잉크 선, 번지지 않는 그림자 */
 :root{color-scheme:light;
@@ -47,6 +53,8 @@ button:disabled{cursor:default;opacity:.5}
 h1,h2,.jua{font-family:Jua,'Noto Sans KR',sans-serif;font-weight:400}
 .eyebrow{font-size:13px;font-weight:700;color:var(--teal)}
 #app{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+#app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.note a{display:inline-block;padding:10px 2px;color:var(--teal2)}
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:18px 18px 8px}
 .pill{display:inline-flex;align-items:center;gap:5px;background:var(--card);border:var(--b);border-radius:999px;padding:4px 11px;font-weight:700;font-size:14px}
 .pad{padding:0 18px}

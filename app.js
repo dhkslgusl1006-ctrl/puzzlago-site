@@ -47,7 +47,7 @@ const EMBLEM = [
   `<path d="M7 16h26v15H7zM7 16a13 8 0 0 1 26 0M18 21h4v5h-4z" ${G}/>`
 ];
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
-const plusOk = () => S.age && S.age.band !== 'child';
+const plusOk = () => !!S.age && S.age.band !== 'child' && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 전체 · 매일 힌트 3개 · 7일 리포트') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '성인' }, { id: 'forest', name: '숲', who: '성인 심화' }];
 /* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
@@ -188,7 +188,7 @@ async function connect(u) {
   } catch (e) { me = null; toast('계정 기록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요'); }
 }
 const resetLocal = () => { S = Object.assign(fresh(), { age: S.age, mode: S.mode }); save(); };
-const loginButtons = () => `<div class="grid g2"><button class="btn kakao" data-login="kakao">카카오로 저장</button><button class="btn google" data-login="google">구글로 저장</button></div>`;
+const loginButtons = () => `${window.PZ_CONFIG?.appleLogin ? '<button class="btn" style="width:100%;background:#000;color:white" data-login="apple">Apple로 로그인</button>' : ''}<div class="grid g2"><button class="btn kakao" data-login="kakao">카카오로 저장</button><button class="btn google" data-login="google">구글로 저장</button></div>`;
 const bindLogin = () => app.querySelectorAll('[data-login]').forEach(b => b.onclick = async () => {
   b.disabled = true;
   try { sessionStorage.setItem('pz.login', '1'); } catch (e) { }
@@ -213,6 +213,7 @@ const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick =
 function go(v) { clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
+const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
 function renderHome() {
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
   const monday = addDays(t, -wi);
@@ -246,7 +247,7 @@ function renderHome() {
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
     ${saveCard() ? `<div style="margin-top:16px">${saveCard()}</div>` : ''}
     <div style="margin-top:16px">${isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
-    <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p></div>
+    <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p>${helpLinks()}</div>
   ${tabsNav('home')}`;
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); sync('pz_set_mode', { p_mode: S.mode }); });
   bindLogin();
@@ -1091,7 +1092,7 @@ function finish(idx, real, res, day = today()) {
 }
 
 /* 보상함 */
-let resetArm = false;
+
 function renderRewards() {
   const tabs = [['streak', '연속 출석'], ['badge', '배지'], ['shop', '상점']];
   const miles = [[3, '코인 30'], [7, '코인 100 + 방파제'], [30, '칭호 퍼즐 탐험가'], [100, '홈 화면 금색 테두리']];
@@ -1108,7 +1109,7 @@ function renderRewards() {
     <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : isPlus() ? '플러스 이용 중에는 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
   app.innerHTML = `<div class="top"><div><h1 style="margin:0;font-size:28px">보상함</h1></div><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
     <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${body}
-    ${me ? '' : `<button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button>`}</div>
+    ${helpLinks()}</div>
     ${tabsNav('rewards')}`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
   app.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
@@ -1120,15 +1121,14 @@ function renderRewards() {
     const kind = b.dataset.ad;
     Ads.showRewarded(kind, () => { if (kind === 'hint') S.hints++; else if (S.shields < 2) S.shields++; save(); toast(kind === 'hint' ? '힌트 1개를 받았어요' : '방파제를 받았어요'); renderRewards(); });
   });
-  if (app.querySelector('#reset')) app.querySelector('#reset').onclick = () => { if (resetArm) { S = Object.assign(fresh(), { age: S.age }); save(); resetArm = false; toast('기록을 지웠어요'); } else resetArm = true; renderRewards(); };
-  bindNav();
+
 }
 
 /* 내 계정: 손님이면 저장 안내, 로그인했으면 닉네임·로그아웃·계정 삭제 */
 let delArm = false;
 function renderAccount() {
   view = 'account';
-  const pname = { kakao: '카카오', google: '구글' }[me?.provider] || '';
+  const pname = { kakao: '카카오', google: '구글', apple: 'Apple' }[me?.provider] || '';
   let body;
   if (me) body = `
     <section class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -1157,10 +1157,10 @@ function renderAccount() {
         <li>연속 ${liveStreak()}일, 코인 ${S.coins}개, 별 ${S.stars}개를 그대로 옮겨요</li>
         <li>이번 주 전체 랭킹에 이름이 올라가요</li></ul>
       ${loginButtons()}
-      <p class="note" style="margin:0">로그인하면 이름(별명)과 계정 식별값, 게임 기록만 저장해요. <a href="privacy.html">개인정보처리방침</a></p></section>
+      <p class="note" style="margin:0">로그인 정보와 게임 기록을 저장해요. 공개 랭킹에는 별명이 표시돼요. <a href="privacy.html">개인정보처리방침</a></p></section>
     <p class="note" style="margin:0">로그인 없이도 계속 즐길 수 있어요. 대신 기록은 이 기기에만 남아요.</p>`;
   app.innerHTML = `<div class="top"><button class="iconbtn" data-go="home" aria-label="홈으로">${ICON.back}</button><h1 style="margin:0;font-size:24px">${me ? '내 계정' : '기록 저장하기'}</h1><span style="width:44px"></span></div>
-  <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px">${body}</div>`;
+  <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px">${body}${helpLinks()}</div>`;
   bindNav(); bindLogin();
   const $ = q => app.querySelector(q);
   if ($('#reAge')) $('#reAge').onclick = () => renderAgeGate();
@@ -1220,7 +1220,7 @@ function renderIsland(selected) {
 const archiveOpen = d => d >= '2026-12-21' && d < today() && (isPlus() || d >= addDays(today(),-3));
 let archivePage = 0;
 function renderArchive() {
-  const t = today(), count = Math.max(0, dayNum(t)-dayNum('2026-12-21'));
+  const t = today(), count = Math.min(plusOk() ? Infinity : 3, Math.max(0, dayNum(t)-dayNum('2026-12-21')));
   archivePage = Math.min(archivePage,Math.max(0,Math.ceil(count/7)-1));
   const dates = Array.from({length:Math.min(7,count-archivePage*7)},(_,i)=>addDays(t,-1-archivePage*7-i));
   app.innerHTML = header('지난 섬 보관함','island') + `<div class="voyage">
@@ -1328,7 +1328,7 @@ function renderAgeGate() {
       <button class="btn gold" id="ageOk" disabled>시작하기</button>
       <button class="btn" id="ageSkip" style="color:var(--muted);font-size:14px;font-weight:500;min-height:44px">말하고 싶지 않아요</button>
     </section>
-    <p class="note" style="margin:0 0 24px">태어난 해는 저장하지 않아요. 이 기기에 연령대만 기억해요.</p></div>`;
+    <p class="note" style="margin:0 0 24px">태어난 해는 저장하지 않아요. 이 기기에 연령대만 기억해요.</p>${helpLinks()}</div>`;
   const sel = app.querySelector('#birthYear'), ok = app.querySelector('#ageOk');
   sel.onchange = () => { ok.disabled = !sel.value; };
   const done = (band, acct = false) => {
@@ -1355,7 +1355,7 @@ function renderRanking() {
     <div class="seg" role="tablist">${MODES.map(m => `<button role="tab" aria-selected="${rankTab === m.id}" data-r="${m.id}">${m.name}</button>`).join('')}</div>
     <section class="card list" id="worldRank" style="padding:2px 16px"><div class="note" style="padding:12px 0">불러오는 중이에요</div></section>
     ${me ? '' : canAccount() ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><b>로그인하면 내 이름도 랭킹에 올라가요</b>${loginButtons()}</section>` : ''}` : ''}
-    ${plusBanner('가족끼리 겨루는 랭킹', '플러스에서 준비하고 있어요')}<div style="height:16px"></div></div>
+    ${plusBanner()}<div style="height:16px"></div></div>
   ${tabsNav('ranking')}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rankTab = b.dataset.r; renderRanking(); });
   bindLogin();

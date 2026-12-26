@@ -9,6 +9,11 @@
   const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const P = (window.Capacitor && window.Capacitor.Plugins) || {};
   const APP_RETURN = 'com.puzzlago.app://login';
+  // Apple 로그인 준비 전에는 iOS에서 손님으로 플레이한다.
+  if (native && window.Capacitor.getPlatform() === 'ios' && !cfg.appleLogin) {
+    window.PZ_CLOUD = { enabled: false };
+    return;
+  }
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !window.supabase || (native && !(P.Browser && P.App))) { window.PZ_CLOUD = { enabled: false }; return; }
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: !native, storageKey: 'puzzlago.auth' }
@@ -16,9 +21,9 @@
   // 앱: 외부 브라우저에서 로그인하고 돌아온 주소를 받아 세션으로 바꿔요
   let lastCode = '';
   const onReturn = async url => {
-    if (!url || url.indexOf(APP_RETURN) !== 0) return;
+    if (!url || !/^com\.puzzlago\.app:\/\/login\/?\?/.test(url)) return;
     try { await P.Browser.close(); } catch (e) { }
-    const q = new URL(url.replace(APP_RETURN, 'https://x/login')).searchParams;
+    const q = new URL(url).searchParams;
     const code = q.get('code');
     if (!code || code === lastCode) { if (q.get('error')) window.dispatchEvent(new CustomEvent('pz-login-failed')); return; }
     lastCode = code;
