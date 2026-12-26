@@ -79,15 +79,23 @@ const demoPage = window.PZ_PLUS.preview && new URLSearchParams(location.search).
 const demo = ['island','plus'].includes(demoPage);
 const KEY = 'puzzlago.v1';
 const fresh = () => ({ mode: 'tree', coins: 100, stars: 0, streak: 0, best: 0, lastDone: null, shields: 0, hints: 0, hat: false, golden: 0, plays: 0, isle: [0, 0, 0, 0, 0, 0, 0], lv: [0, 0, 0, 0, 0, 0, 0], claimed: {}, log: {} });
-let S = fresh();
+let S = fresh(), storageError = false;
+function storageFailed() {
+  if (!storageError) queueMicrotask(() => { if (storageError) toast('기기 저장 실패 · 저장 공간을 확인하고 홈에서 다시 저장해 주세요'); });
+  storageError = true;
+}
 if (demo) {
   S.age = {band:'demo'};
   const badge = document.createElement('div');
   badge.className = 'demo-badge';
   badge.innerHTML = '개발용 미리보기 · 기록 저장 안 함　<a href="./">일반 화면</a>';
   document.body.insertBefore(badge,app);
-} else try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { }
-const save = () => { if (demo) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+} else try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch { storageFailed(); }
+const save = () => {
+  if (demo) return true;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); storageError = false; return true; }
+  catch { storageFailed(); return false; }
+};
 
 /* 연령 확인과 광고 정책
    - 처음 켤 때 태어난 해만 물어요. 기준 나이를 화면에 알려 주지 않고, 기본값도 비워 둬요(중립 연령 확인).
@@ -143,55 +151,243 @@ const toast = t => { document.querySelector('.toast')?.remove(); const d = docum
    - 로그인하면 기기 기록을 서버로 한 번 옮기고, 그다음부터 코인·별·연속 출석은 서버 계산이 기준이에요.
      화면은 먼저 바로 바꾸고(빠르게), 서버 답이 오면 그 값으로 맞춰요. */
 const Cloud = (!demo && window.PZ_CLOUD) || { enabled: false };
-let me = null; // 로그인하면 { nickname, provider }
+let me = null; // 인증 세션마다 새 객체를 만들어 이전 응답과 구분한다.
 const canAccount = () => !!S.age && (S.age.band === 'adult' || S.age.acct === true);
 const SERVER_KEYS = ['mode', 'coins', 'stars', 'streak', 'best', 'lastDone', 'shields', 'hints', 'hat', 'golden', 'plays', 'isle', 'claimed', 'log'];
-const applyServer = st => {
-  if (!st || typeof st !== 'object') return;
-  SERVER_KEYS.forEach(k => { if (k in st) S[k] = st[k] ?? fresh()[k]; });
-  if (me) me.nickname = st.nickname || me.nickname;
-  save();
-};
-const refresh = () => { if (view === 'plus' && plusOk()) return renderPlus(); if (view === 'island') return renderIsland(); if (view === 'archive') return renderArchive(); if (!S.age) return; if (view === 'home') renderHome(); else if (view === 'rewards') renderRewards(); else if (view === 'account') renderAccount(); };
-const resync = () => Cloud.call('pz_state').then(st => { applyServer(st); refresh(); }).catch(() => { });
-const sync = (fn, args) => {
-  if (!me) return Promise.resolve();
-  return Cloud.call(fn, args).then(st => { applyServer(st); refresh(); return st; })
-    .catch(() => { toast('서버와 연결이 잠시 끊겼어요. 다시 연결되면 맞춰 드려요'); resync(); });
-};
-// 인터넷이 끊겼을 때 끝낸 오늘의 섬은 기기에 줄 세워 두었다가 다음에 보내요(서버가 하루 한 번만 받아요)
-const flushPending = async () => {
-  if (!me || !S.pending?.length) return;
-  const list = S.pending.slice();
-  for (const job of list) {
-    try { applyServer(await Cloud.call('pz_finish', job)); S.pending = (S.pending || []).filter(j => j.p_day !== job.p_day); save(); }
-    catch (e) { if (!/bad day|bad island/.test(e?.message || '')) break; S.pending = S.pending.filter(j => j.p_day !== job.p_day); save(); }
+// 서버 보상과 기기에 남은 개인 풀이 기록을 분리한다. 서버가 확인한 날짜를 우선한다.
+const journalKey = id => KEY + '.unfinished.' + id;
+function restoreJournal(id) {
+  const raw = localStorage.getItem(journalKey(id));
+  if (!raw) return;
+  const old = JSON.parse(raw);
+  S.localOnly = { ...old.localOnly, ...S.localOnly };
+  S.pending = [...new Map([...(old.pending || []), ...(S.pending || [])].map(j => [j.p_day, j])).values()];
+  if (old.importGuest) {
+    S.localOnly = {...S.importGuest?.log, ...S.localOnly};
+    S.importGuest = old.importGuest;
   }
-  refresh();
-};
-const guestPayload = () => ({ mode: S.mode, coins: S.coins, streak: S.streak, best: S.best, shields: S.shields, hints: S.hints, hat: S.hat, golden: S.golden, log: S.log });
-async function connect(u) {
-  if (me) return;
-  me = { nickname: '', provider: Cloud.provider(u) };
-  let justLogin = false; try { justLogin = sessionStorage.getItem('pz.login') === '1'; sessionStorage.removeItem('pz.login'); } catch (e) { }
-  try {
-    const hadDuel = !!S.claimed.duel;
-    const st = await Cloud.call('pz_import_guest', { g: guestPayload() });
-    applyServer(st); S.account = true; save();
-    // 손님일 때 이미 받은 겨루기 선물은 계정에서도 받은 것으로 표시해요(두 번 받지 않게)
-    if (hadDuel && st.import === 'imported') await Cloud.call('pz_duel_shield', { p_mark: true }).then(applyServer).catch(() => { });
-    if (st.import === 'imported' && st.plays) toast('이 기기 기록을 계정에 옮겼어요. 이제 어디서든 이어져요');
-    else if (st.import === 'kept_account' || (st.import === 'skipped' && justLogin)) toast('계정에 저장된 기록을 불러왔어요');
-    else if (st.import === 'imported') toast('계정에 저장하기 시작했어요');
-    await flushPending();
-    refresh();
-  } catch (e) { me = null; toast('계정 기록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요'); }
+  for (const j of S.pending) delete S.localOnly[j.p_day];
+  S.log = {...S.localOnly,...S.log};
+  for (const j of S.pending) S.log[j.p_day] = pendingRecord(j);
+  S.plays = Math.max(S.plays, Object.keys(S.log).length);
 }
-const resetLocal = () => { S = Object.assign(fresh(), { age: S.age, mode: S.mode }); save(); };
+function keepJournal(id) {
+  const {pending, localOnly, importGuest} = S;
+  if (importGuest || pending?.length || Object.keys(localOnly || {}).length) {
+    localStorage.setItem(journalKey(id), JSON.stringify({pending, localOnly, importGuest}));
+  } else localStorage.removeItem(journalKey(id));
+}
+function leaveAccount(erase = false) {
+  const id = me?.id || S.owner;
+  try {
+    if (id) {
+      if (erase) localStorage.removeItem(journalKey(id));
+      else keepJournal(id);
+    }
+  } catch { if (!erase) { storageFailed(); return false; } }
+  clearTimeout(me?.retry);
+  me = null;
+  S = Object.assign(fresh(), { age: S.age, mode: S.mode });
+  save();
+  go('home');
+  return true;
+}
+const pendingRecord = j => j.record || S.log[j.p_day] || {
+  i:j.p_island, score:j.p_score, stars:starsOf(j.p_score, j.mode || S.mode)
+};
+function applyServer(st, owner) {
+  if (!owner || me !== owner || !st?.log) return;
+  owner.lastRead = Date.now();
+  owner.mode = st.mode;
+  const log = {...st.log};
+  const local = {...S.localOnly};
+  for (const date of Object.keys(local)) if (log[date]) delete local[date];
+  S.localOnly = local;
+  S.pending = (S.pending || []).filter(j => !log[j.p_day]);
+  for (const j of S.pending) {
+    j.record = pendingRecord(j);
+    j.mode ||= S.mode;
+    log[j.p_day] = j.record;
+  }
+  const mode = S.mode;
+  SERVER_KEYS.forEach(k => { if (k in st) S[k] = st[k] ?? fresh()[k]; });
+  S.log = {...local, ...log};
+  // pz_snapshot은 최근 400일만 반환한다. 기기 전용 풀이는 보상에 더하지 않는다.
+  S.plays = Math.max(S.plays, Object.keys(S.log).length);
+  if (S.modeDirty || view === 'play' || S.pending.length) S.mode = mode;
+  owner.nickname = st.nickname || owner.nickname;
+  if (save()) {
+    try { localStorage.removeItem(journalKey(owner.id)); } catch { storageFailed(); }
+  }
+}
+const refresh = () => {
+  if (!S.age) return;
+  if (view === 'plus' && plusOk()) return renderPlus();
+  ({home:renderHome, island:renderIsland, archive:renderArchive, rewards:renderRewards, account:renderAccount, ranking:renderRanking})[view]?.();
+};
+const rpc = async (owner, fn, args) => {
+  if (!owner || me !== owner) throw Error('session changed');
+  const st = await Cloud.call(fn, args, owner.id);
+  if (me !== owner) throw Error('session changed');
+  return st;
+};
+const sync = async (fn, args) => {
+  const owner = me;
+  if (!owner?.ready) return;
+  try {
+    const st = await rpc(owner, fn, args);
+    applyServer(st, owner); refresh(); return st;
+  } catch {
+    if (owner === me) {
+      toast('계정에 반영하지 못했어요. 연결 상태를 확인해 주세요');
+      try { applyServer(await rpc(owner,'pz_state'), owner); refresh(); } catch {}
+    }
+  }
+};
+const syncNote = () => {
+  const waiting = S.pending?.length || 0, local = Object.keys(S.localOnly || {}).length;
+  const notes = [];
+  if (storageError) notes.push('기기에 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.');
+  if (waiting || S.modeDirty || me?.failed) notes.push(waiting ? '계정에 저장 대기 중인 풀이 ' + waiting + '일' : '계정 연결을 다시 확인해 주세요.');
+  if (local) notes.push('기기에만 남은 풀이 ' + local + '일 · 계정 기록과 다르거나 제출 기한이 지나 순위와 계정 보상에서 제외돼요.');
+  if (!notes.length) return '';
+  return '<section class="card" role="status">' + notes.join('<br>') +
+    (storageError || (me && (waiting || S.modeDirty || me.failed)) ? '<button class="btn line" id="syncRetry">다시 저장하기</button>' : '') + '</section>';
+};
+function bindRetry() {
+  const b = app.querySelector('#syncRetry');
+  if (b) b.onclick = () => { save(); resumeSync(); refresh(); };
+}
+function retryLater(owner) {
+  if (me !== owner) return;
+  owner.failed = true;
+  clearTimeout(owner.retry);
+  owner.delay = Math.min((owner.delay || 2500) * 2, 120000);
+  owner.retry = setTimeout(() => {
+    if (me === owner && !document.hidden && navigator.onLine !== false) resumeSync();
+  },owner.delay);
+}
+// 한 계정에 한 번만 전송한다. 비동기 응답이 온 뒤에도 같은 계정인지 확인한다.
+function flushPending() {
+  const owner = me;
+  if (!owner?.ready) return;
+  if (owner.sending) return owner.sending;
+  owner.sending = (async () => {
+    while (owner === me && S.pending?.length) {
+      const j = S.pending.slice().sort((a,b) => a.p_day.localeCompare(b.p_day))[0];
+      const {p_day,p_island,p_score,p_treasure,p_golden} = j;
+      const mode = j.mode || S.mode;
+      // 기존 서버는 현재 모드로 별을 계산한다. 완료 당시 모드를 먼저 맞춘 뒤 선택 모드를 복원한다.
+      if (mode !== owner.mode) {
+        S.modeDirty = true; save();
+        const state = await rpc(owner, 'pz_set_mode', {p_mode:mode});
+        applyServer(state, owner);
+        if (!S.pending.includes(j)) continue;
+      }
+      let st, rejected = false;
+      try {
+        st = await rpc(owner, 'pz_finish', {p_day,p_island,p_score,p_treasure,p_golden});
+      } catch (e) {
+        if (owner !== me || !/bad day|bad island/.test(e?.message || '')) throw e;
+        rejected = true;
+        st = await rpc(owner, 'pz_state');
+      }
+      if (!st?.log) throw Error('missing snapshot');
+      if (!st.log[p_day]) {
+        if (!rejected && st.finish !== 'already') throw Error('missing receipt');
+        (S.localOnly ||= {})[p_day] = pendingRecord(j);
+      }
+      S.pending = S.pending.filter(item => item.p_day !== p_day);
+      applyServer(st, owner);
+    }
+    while (owner === me && S.modeDirty && !S.pending?.length) {
+      const mode = S.mode;
+      const st = await rpc(owner,'pz_set_mode',{p_mode:mode});
+      if (st.mode !== mode) throw Error('mode not saved');
+      if (S.mode === mode) delete S.modeDirty;
+      applyServer(st, owner);
+    }
+  })().then(() => {
+    clearTimeout(owner.retry);
+    owner.delay = 0;
+    owner.failed = false;
+    if (owner === me && (S.pending?.length || S.modeDirty)) owner.again = true;
+  }).catch(() => retryLater(owner)).finally(() => {
+    owner.sending = null;
+    if (owner !== me) return;
+    refresh();
+    if (owner.again) { owner.again = false; flushPending(); }
+  });
+  return owner.sending;
+}
+const guestPayload = () => ({ mode: S.mode, coins: S.coins, streak: S.streak, best: S.best, shields: S.shields, hints: S.hints, hat: S.hat, golden: S.golden, log: {...S.log} });
+async function connect(u) {
+  if (me && me.id !== u.id && !leaveAccount()) return;
+  if (S.owner && S.owner !== u.id && !leaveAccount()) return;
+  if (me?.ready || me?.connecting) return;
+  const owner = me ||= { id:u.id, nickname:'', provider:Cloud.provider(u) };
+  owner.connecting = true;
+  try {
+    if (!S.owner) {
+      S.owner = u.id;
+      if (!S.account) S.importGuest = guestPayload();
+      S.account = true;
+    }
+    if (!owner.restored) {
+      restoreJournal(u.id);
+      owner.restored = true;
+    }
+    save();
+    const hadDuel = !!S.claimed.duel;
+    const guest = S.importGuest;
+    const st = guest ? await rpc(owner,'pz_import_guest',{g:guest}) : await rpc(owner,'pz_state');
+    if (!st?.log) throw Error('missing snapshot');
+    if (guest) {
+      for (const [day,record] of Object.entries(guest.log)) {
+        if (!st.log[day] && !S.pending?.some(j => j.p_day === day)) (S.localOnly ||= {})[day] = record;
+      }
+      delete S.importGuest;
+    }
+    applyServer(st, owner);
+    if (hadDuel && st.import === 'imported') {
+      try { applyServer(await rpc(owner,'pz_duel_shield',{p_mark:true}), owner); } catch {}
+    }
+    if (me !== owner) return;
+    owner.ready = true;
+    owner.failed = false;
+    if (st.import === 'imported') toast('이 기기 기록을 계정에 옮겼어요');
+    else if (st.import === 'kept_account') toast('계정에 저장된 기록을 불러왔어요');
+    await flushPending();
+  } catch {
+    if (me === owner) {
+      if (!owner.failed) toast('계정 기록을 불러오지 못했어요. 연결되면 다시 시도해요');
+      retryLater(owner);
+      refresh();
+    }
+  } finally { owner.connecting = false; }
+}
+function resumeSync(pull = false) {
+  if (!me) return;
+  if (!me.ready) return connect({id:me.id});
+  if (S.pending?.length || S.modeDirty || me.sending) return flushPending();
+  // 포커스·화면 복귀 이벤트가 겹쳐도 한 번만 읽는다. 입력 중인 폼은 그대로 둔다.
+  const owner = me;
+  if (!pull && !owner.failed) return;
+  if (owner.reading || view === 'account' && !owner.failed) return owner.reading;
+  if (!owner.failed && Date.now() - owner.lastRead < 15000) return;
+  owner.reading = rpc(owner, 'pz_state').then(st => {
+    if (owner !== me || !st?.log) return;
+    owner.failed = false;
+    owner.delay = 0;
+    clearTimeout(owner.retry);
+    applyServer(st, owner);
+    if (view !== 'account' || !document.activeElement?.matches?.('input')) refresh();
+  }).catch(() => retryLater(owner)).finally(() => { owner.reading = null; });
+  return owner.reading;
+}
 const loginButtons = () => `${window.PZ_CONFIG?.appleLogin ? '<button class="btn" style="width:100%;background:#000;color:white" data-login="apple">Apple로 로그인</button>' : ''}<div class="grid g2"><button class="btn kakao" data-login="kakao">카카오로 저장</button><button class="btn google" data-login="google">구글로 저장</button></div>`;
 const bindLogin = () => app.querySelectorAll('[data-login]').forEach(b => b.onclick = async () => {
   b.disabled = true;
-  try { sessionStorage.setItem('pz.login', '1'); } catch (e) { }
   try { const { error } = await Cloud.signIn(b.dataset.login); if (error) throw error; } catch (e) { b.disabled = false; toast('로그인 창을 열지 못했어요. 잠시 뒤 다시 해 주세요'); }
 });
 // 앱(외부 브라우저 로그인): 실패하거나 그냥 닫으면 버튼을 다시 살려요
@@ -214,7 +410,9 @@ function go(v) { clearInterval(timer); if (v !== 'run') duel = null; if (!S.age)
 
 /* 홈 */
 const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
+let renderedDay = today();
 function renderHome() {
+  renderedDay = today();
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
   const monday = addDays(t, -wi);
   const days = ISLANDS.map((x, i) => {
@@ -227,7 +425,7 @@ function renderHome() {
   const course = wi < 6 && !done ? savedCourse(t, wi, S.mode) : null, solvedN = course ? course.res.length : 0;
   app.innerHTML = `
   <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply"><div class="row">${statusPills()}${Cloud.enabled ? `<button class="iconbtn" data-go="account" aria-label="${me ? '내 계정' : '기록 저장하기'}" style="${me ? 'background:var(--mint)' : ''}">${ICON.user}</button>` : ''}</div></div>
-  <div class="pad"><div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
+  <div class="pad">${syncNote()}<div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
   <div class="pad" style="margin-top:16px">${streakCard()}<section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
     <div class="row" style="justify-content:space-between;align-items:flex-start">
@@ -249,10 +447,22 @@ function renderHome() {
     <div style="margin-top:16px">${isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
     <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p>${helpLinks()}</div>
   ${tabsNav('home')}`;
-  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); sync('pz_set_mode', { p_mode: S.mode }); });
+  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    S.mode = b.dataset.mode;
+    if (S.account) S.modeDirty = true;
+    save(); renderHome(); resumeSync();
+  });
   bindLogin();
-  app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => startPlay(+b.dataset.play));
-  bindNav(); bindTrips();
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => {
+    const idx = +b.dataset.play;
+    if (t !== today()) {
+      renderHome();
+      if (idx === wi && !done && !S.log[today()]) startPlay(weekIdx(today()));
+      return;
+    }
+    startPlay(idx);
+  });
+  bindNav(); bindTrips(); bindRetry();
 }
 
 /* 퍼즐 화면 공통 */
@@ -294,7 +504,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     },
     timeBonus: () => limit ? Math.min(left, 60) : 0,
     timeLeft: () => left,
-    done(res) { clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t); }
+    done(res) { clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t, mode); }
   };
   let hintFn = null;
   // 힌트 함수는 새로 보여 줄 것이 있는지 먼저 보고, 있을 때만 ctx.useHint() 로 값을 받아요
@@ -919,7 +1129,7 @@ const duelGift = () => {
 async function giveDuelShield() {
   if (!duelGift()) return false;
   if (me) {
-    try { const st = await Cloud.call('pz_duel_shield', { p_mark: false }); applyServer(st); if (st.duel !== 'ok') return false; }
+    try { const owner = me; const st = await rpc(owner,'pz_duel_shield', { p_mark: false }); applyServer(st, owner); if (st.duel !== 'ok') return false; }
     catch (e) { toast('지금은 방파제를 받지 못했어요. 잠시 뒤 다시 겨뤄 주세요'); return false; }
   } else { S.shields++; S.claimed = { ...S.claimed, duel: true }; save(); }
   toast('친구와 겨뤄서 방파제 1개를 받았어요. 하루 쉬어도 연속 기록이 이어져요');
@@ -1038,11 +1248,11 @@ function endRun(answer) {
 
 /* 결과와 보상 지급 */
 // day: 퍼즐을 시작한 날. 자정을 넘겨 끝내도 그날 섬의 기록으로 남아요
-function finish(idx, real, res, day = today()) {
+function finish(idx, real, res, day = today(), mode = S.mode) {
   if (real && S.log[day]) return go('home');
   view = 'result';
-  const stars = starsOf(res.score, S.mode), t = day, isl = ISLANDS[idx];
-  S.lv = (S.lv || fresh().lv).slice(); S.lv[idx] = levelOf(idx) + 1; S.golden += res.golden || 0; if (real) delete S.course; save();
+  const stars = starsOf(res.score, mode), t = day, isl = ISLANDS[idx];
+  S.lv = (S.lv || fresh().lv).slice(); S.lv[idx] = levelOf(idx) + 1; S.golden += res.golden || 0; if (real) delete S.course; else save();
   let coins = 0, notes = [];
   if (real) {
     coins = 10 + stars * 5;
@@ -1058,15 +1268,16 @@ function finish(idx, real, res, day = today()) {
     }
     if (res.treasure) { coins += 50; notes.push('보물 상자를 열었어요! 코인 50'); }
     if (weekDays(t) === WEEK_GOAL) { coins += WEEK_COINS; notes.push(`이번 주 ${WEEK_GOAL}일을 채웠어요! 코인 ${WEEK_COINS}`); }
-    S.coins += coins; save();
+    S.coins += coins;
     if (me || S.account) {
-      const job = { p_day: t, p_island: idx, p_score: Math.min(1000, Math.max(0, Math.round(res.score))), p_treasure: !!res.treasure, p_golden: res.golden || 0 };
-      S.pending = (S.pending || []).filter(j => j.p_day !== t).concat([job]); save();
-      flushPending();
+      const job = { record:S.log[t], mode, p_day: t, p_island: idx, p_score: Math.min(1000, Math.max(0, Math.round(res.score))), p_treasure: !!res.treasure, p_golden: res.golden || 0 };
+      S.pending = (S.pending || []).filter(j => j.p_day !== t).concat([job]);
     }
+    save();
+    if (me) flushPending();
   }
   // 🟩 한 번에 맞힘, 🟨 힌트나 오답이 있었지만 맞힘. 정답은 담지 않아요
-  const share = `퍼즐라고 ${isl.name}(${modeName(S.mode)} 모드) ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks && idx < 6 ? '폭풍의 눈 통과 ' : ''}${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${SITE}`;
+  const share = `퍼즐라고 ${isl.name}(${modeName(mode)} 모드) ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks && idx < 6 ? '폭풍의 눈 통과 ' : ''}${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${SITE}`;
   app.innerHTML = `
   <div class="pad" style="text-align:center;padding-top:32px"><span class="emblem" style="margin:0 auto 12px">${emblem(idx)}</span><div class="eyebrow">${isl.day}요일 ${isl.name} ${!real ? '연습 완료' : idx < 6 ? '폭풍의 눈 통과' : '완료'}</div>
     <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
@@ -1141,7 +1352,7 @@ function renderAccount() {
       <div style="justify-content:space-between"><span>연속 출석</span><b>${liveStreak()}일 (최고 ${S.best}일)</b></div>
       <div style="justify-content:space-between"><span>코인</span><b>${S.coins}</b></div>
       <div style="justify-content:space-between"><span>모은 별</span><b>${S.stars}</b></div></section>
-    <p class="note" style="margin:0">기록은 서버에 저장돼요. 다른 폰이나 컴퓨터에서 같은 계정으로 들어오면 그대로 이어져요.</p>
+    <p class="note" style="margin:0">계정에 저장된 기록은 다른 기기에서도 이어져요. 저장 대기 중이거나 기기에만 남은 풀이는 로그아웃 후에도 이 기기에 보관하며 같은 계정으로 다시 로그인하면 볼 수 있어요.</p>
     <button class="btn line" id="logout">로그아웃</button>
     <button class="btn" id="del" style="color:var(--bad);font-size:14px;font-weight:500;min-height:44px">${delArm ? '한 번 더 누르면 계정과 모든 기록이 지워져요' : '계정 삭제'}</button>`;
   else if (!canAccount()) body = `
@@ -1160,25 +1371,35 @@ function renderAccount() {
       <p class="note" style="margin:0">로그인 정보와 게임 기록을 저장해요. 공개 랭킹에는 별명이 표시돼요. <a href="privacy.html">개인정보처리방침</a></p></section>
     <p class="note" style="margin:0">로그인 없이도 계속 즐길 수 있어요. 대신 기록은 이 기기에만 남아요.</p>`;
   app.innerHTML = `<div class="top"><button class="iconbtn" data-go="home" aria-label="홈으로">${ICON.back}</button><h1 style="margin:0;font-size:24px">${me ? '내 계정' : '기록 저장하기'}</h1><span style="width:44px"></span></div>
-  <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px">${body}${helpLinks()}</div>`;
-  bindNav(); bindLogin();
+  <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px">${syncNote()}${body}${helpLinks()}</div>`;
+  bindNav(); bindLogin(); bindRetry();
   const $ = q => app.querySelector(q);
   if ($('#reAge')) $('#reAge').onclick = () => renderAgeGate();
   if ($('#nickOk')) $('#nickOk').onclick = async () => {
     const v = $('#nick').value.trim().replace(/\s+/g, ' ');
     if (!v || v.length > 12) return toast('이름은 1~12글자로 써 주세요');
-    try { applyServer(await Cloud.call('pz_set_nickname', { p_name: v })); toast('이름을 바꿨어요'); } catch (e) { toast('이름을 바꾸지 못했어요'); }
+    try { const owner = me; applyServer(await rpc(owner,'pz_set_nickname', { p_name: v }),owner); toast('이름을 바꿨어요'); } catch (e) { toast('이름을 바꾸지 못했어요'); }
   };
   if ($('#logout')) $('#logout').onclick = async () => {
-    try { await Cloud.signOut(); } catch (e) { }
-    me = null; resetLocal(); toast('로그아웃했어요. 이 기기의 기록은 비웠어요'); go('home');
+    const owner = me;
+    if (!owner || owner.connecting || owner.sending) return toast('기록을 저장한 뒤 다시 시도해 주세요');
+    try { keepJournal(owner.id); } catch { storageFailed(); return; }
+    try {
+      const result = await Cloud.signOut();
+      if (result?.error) throw result.error;
+      if (me === owner && !leaveAccount()) return;
+      toast('로그아웃했어요');
+    } catch { toast('로그아웃하지 못했어요. 연결을 확인하고 다시 시도해 주세요'); }
   };
   if ($('#del')) $('#del').onclick = async () => {
     if (!delArm) { delArm = true; return renderAccount(); }
     delArm = false;
-    try { await Cloud.call('pz_delete_account'); } catch (e) { return toast('계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요'); }
-    try { await Cloud.signOut(); } catch (e) { }
-    me = null; resetLocal(); toast('계정과 기록을 모두 지웠어요'); go('home');
+    const owner = me;
+    try { await rpc(owner,'pz_delete_account'); } catch { return toast('계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요'); }
+    owner.deleted = true;
+    try { await Cloud.signOut(); } catch {}
+    if (me === owner) leaveAccount(true);
+    toast('계정과 기록을 모두 지웠어요');
   };
 }
 
@@ -1373,9 +1594,30 @@ function renderRanking() {
 }
 
 duel = readDuel();
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && Billing.enabled) billingAction('load');
-});
+// 달력 날짜로 다음 자정을 계산한다. 백그라운드에서 멈춘 타이머는 복귀 때 다시 잡는다.
+let midnightTimer;
+function checkDay() {
+  const day = today();
+  if (day !== renderedDay) {
+    renderedDay = day;
+    if (S.age && ['home','island','archive','ranking','plus','rewards'].includes(view)) refresh();
+  }
+  clearTimeout(midnightTimer);
+  const next = parseDay(addDays(day, 1));
+  midnightTimer = setTimeout(checkDay, Math.max(1000, next.getTime() - Date.now() + 100));
+}
+function resume() {
+  if (document.hidden) return;
+  checkDay();
+  resumeSync(true);
+  if (Billing.enabled) billingAction('load');
+}
+document.addEventListener('visibilitychange', resume);
+window.addEventListener('pageshow', resume);
+window.addEventListener('online', () => resumeSync(true));
+window.addEventListener('focus', resume);
+window.Capacitor?.Plugins?.App?.addListener('resume', resume);
+checkDay();
 billingAction('load');
 if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else renderHome();
 // 쓸 곳이 없던 캐릭터 모자는 상점에서 뺐어요. 이미 산 손님에게는 코인을 돌려줘요(계정 기록은 서버 0002 파일이 돌려줘요)
@@ -1395,7 +1637,11 @@ if (S.hat && !S.account) { S.hat = false; S.coins += 120; save(); refresh(); toa
   });
 })();
 if (Cloud.enabled) Cloud.onAuth((ev, u) => {
-  if (u && !me) connect(u);
-  if (ev === 'SIGNED_OUT' && me) { me = null; resetLocal(); refresh(); }
+  if (u) {
+    if (me?.id !== u.id || !me.ready) connect(u);
+    else resumeSync();
+  } else if (ev === 'SIGNED_OUT' || (ev === 'INITIAL_SESSION' && S.owner)) {
+    if (me || S.owner) leaveAccount(!!me?.deleted);
+  }
 });
 }

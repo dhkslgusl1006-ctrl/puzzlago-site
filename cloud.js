@@ -48,8 +48,13 @@
   };
   // 서버 호출은 한 줄로 세워서 순서대로 보내요. 늦게 온 옛 응답이 새 상태를 덮지 않게.
   let chain = Promise.resolve();
-  const call = (fn, args = {}) => {
+  const call = (fn, args = {}, ownerId) => {
     const run = chain.catch(() => { }).then(async () => {
+      // 큐를 기다리는 사이 계정이 바뀌면 앞 계정의 요청을 보내지 않는다.
+      if (ownerId) {
+        const { data, error } = await sb.auth.getSession();
+        if (error || data.session?.user?.id !== ownerId) throw Error('session changed');
+      }
       const { data, error } = await sb.rpc(fn, args);
       if (error) throw error;
       return data;
