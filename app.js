@@ -48,7 +48,7 @@ const EMBLEM = [
 ];
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
 const plusOk = () => S.age && S.age.band !== 'child';
-const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 다시 풀기, 가족 6명, 광고 없음') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
+const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 전체 · 매일 힌트 3개 · 7일 리포트') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '성인' }, { id: 'forest', name: '숲', who: '성인 심화' }];
 /* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
    - 섬마다 푼 횟수(연습 포함)가 곧 단계예요. 1단계는 가장 쉬운 문제로 시작해요.
@@ -75,11 +75,19 @@ const DAILY_T = [0.1, 0.5, 0.7, 0.9];
 const savedCourse = (day, idx, mode) => { const c = S.course; return c && c.day === day && c.i === idx && c.mode === mode && Array.isArray(c.res) && c.res.length < ROUNDS.length ? c : null; };
 
 /* 저장 */
+const demoPage = window.PZ_PLUS.preview && new URLSearchParams(location.search).get('demo');
+const demo = ['island','plus'].includes(demoPage);
 const KEY = 'puzzlago.v1';
 const fresh = () => ({ mode: 'tree', coins: 100, stars: 0, streak: 0, best: 0, lastDone: null, shields: 0, hints: 0, hat: false, golden: 0, plays: 0, isle: [0, 0, 0, 0, 0, 0, 0], lv: [0, 0, 0, 0, 0, 0, 0], claimed: {}, log: {} });
 let S = fresh();
-try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+if (demo) {
+  S.age = {band:'demo'};
+  const badge = document.createElement('div');
+  badge.className = 'demo-badge';
+  badge.innerHTML = '개발용 미리보기 · 기록 저장 안 함　<a href="./">일반 화면</a>';
+  document.body.insertBefore(badge,app);
+} else try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { }
+const save = () => { if (demo) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
 
 /* 연령 확인과 광고 정책
    - 처음 켤 때 태어난 해만 물어요. 기준 나이를 화면에 알려 주지 않고, 기본값도 비워 둬요(중립 연령 확인).
@@ -94,7 +102,7 @@ const ageBandOf = year => {
   return age - 1 < AGE_LIMIT_CHILD ? 'child' : age - 1 < AGE_LIMIT_ADULT ? 'teen' : 'adult';
 };
 const Ads = {
-  canShow: () => !!S.age && S.age.band !== 'child' && !!window.PZ_ADS,
+  canShow: () => !demo && !isPlus() && !!S.age && S.age.band !== 'child' && !!window.PZ_ADS,
   personalized: () => S.age?.band === 'adult',
   // 보상형 광고: 사용자가 버튼을 눌렀을 때만 호출. 다 보면 onReward 실행.
   showRewarded(kind, onReward) {
@@ -134,7 +142,7 @@ const toast = t => { document.querySelector('.toast')?.remove(); const d = docum
    - 만 14세 이상만 카카오·구글로 저장할 수 있어요(14세 미만은 보호자 동의가 필요해서 아직 막아 둬요).
    - 로그인하면 기기 기록을 서버로 한 번 옮기고, 그다음부터 코인·별·연속 출석은 서버 계산이 기준이에요.
      화면은 먼저 바로 바꾸고(빠르게), 서버 답이 오면 그 값으로 맞춰요. */
-const Cloud = window.PZ_CLOUD || { enabled: false };
+const Cloud = (!demo && window.PZ_CLOUD) || { enabled: false };
 let me = null; // 로그인하면 { nickname, provider }
 const canAccount = () => !!S.age && (S.age.band === 'adult' || S.age.acct === true);
 const SERVER_KEYS = ['mode', 'coins', 'stars', 'streak', 'best', 'lastDone', 'shields', 'hints', 'hat', 'golden', 'plays', 'isle', 'claimed', 'log'];
@@ -144,7 +152,7 @@ const applyServer = st => {
   if (me) me.nickname = st.nickname || me.nickname;
   save();
 };
-const refresh = () => { if (!S.age) return; if (view === 'home') renderHome(); else if (view === 'rewards') renderRewards(); else if (view === 'account') renderAccount(); };
+const refresh = () => { if (view === 'plus' && plusOk()) return renderPlus(); if (view === 'island') return renderIsland(); if (view === 'archive') return renderArchive(); if (!S.age) return; if (view === 'home') renderHome(); else if (view === 'rewards') renderRewards(); else if (view === 'account') renderAccount(); };
 const resync = () => Cloud.call('pz_state').then(st => { applyServer(st); refresh(); }).catch(() => { });
 const sync = (fn, args) => {
   if (!me) return Promise.resolve();
@@ -198,10 +206,11 @@ const saveCard = (title = '기록이 이 기기에만 있어요') => Cloud.enabl
 const statusPills = () => `<div class="row"><span class="pill">${ICON.flame}${liveStreak()}일</span><span class="pill">${ICON.coin}${S.coins}</span></div>`;
 const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="home" ${cur === 'home' ? 'aria-current="page"' : ''}>${ICON.home}홈</button>
+  <button data-go="island" ${cur === 'island' ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 20Q12 12 22 20ZM11 16Q14 10 11 6M4 9Q5 3 11 6Q7 0 5 4M11 6Q17 1 20 7Q15 5 11 6Q17 6 16 11"/></svg>내 섬</button>
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
+function go(v) { clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 function renderHome() {
@@ -228,6 +237,7 @@ function renderHome() {
     <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
+  <div class="pad" style="margin-top:16px">${islandCard()}</div>
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
   <div class="pad" style="margin-top:16px">${runCard()}</div>
   <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
@@ -235,7 +245,7 @@ function renderHome() {
     <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
     ${saveCard() ? `<div style="margin-top:16px">${saveCard()}</div>` : ''}
-    <div style="margin-top:16px">${plusBanner()}</div>
+    <div style="margin-top:16px">${isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
     <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p></div>
   ${tabsNav('home')}`;
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); renderHome(); sync('pz_set_mode', { p_mode: S.mode }); });
@@ -245,39 +255,45 @@ function renderHome() {
 }
 
 /* 퍼즐 화면 공통 */
-function startPlay(idx) {
+function startPlay(idx, archiveDay = null, bonus = false) {
+  if (bonus && (!isPlus() || idx !== 6)) return go('home');
+  if (archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
   clearInterval(timer);
   view = 'play';
-  const t = today(), real = idx === weekIdx(t) && !S.log[t];
-  const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = dayNum(t) * 7 + idx + (real ? 0 : level * 7919);
-  const threeRounds = real && isl.id !== 'treasure', saved = threeRounds ? savedCourse(t, idx, mode) : null;
+  const t = archiveDay || today(), real = !bonus && !archiveDay && idx === weekIdx(t) && !S.log[t];
+  const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
+  const threeRounds = (real || archiveDay) && isl.id !== 'treasure', saved = real && threeRounds ? savedCourse(t, idx, mode) : null;
   const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
   let left = saved && limit ? saved.left : limit;
   app.innerHTML = `
-  <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
-    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${isl.day}요일 · ${MODES.find(m => m.id === mode).name} 모드 · ${real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
+  <div class="top"><button class="iconbtn" id="back" aria-label="${bonus?'플러스로':archiveDay?'보관함으로':'홈으로'}">${ICON.back}</button>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${bonus?'특별 섬':isl.day+'요일'} · ${MODES.find(m => m.id === mode).name} 모드 · ${bonus ? '보너스' : archiveDay ? archiveDay.slice(5)+' 다시 풀기' : real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
     <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
-  const hintLbl = () => { app.querySelector('#hintLbl').textContent = S.hints > 0 ? `힌트 ${S.hints}개` : mode === 'sprout' ? '힌트 무료' : '힌트 30'; };
+  const hintLbl = () => { app.querySelector('#hintLbl').textContent = extraHints() && mode !== 'sprout' ? `+힌트 ${extraHints()}` : mode === 'sprout' ? '힌트 무료' : S.hints > 0 ? `힌트 ${S.hints}개` : '힌트 30'; };
   hintLbl();
   if (limit) {
     const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
     draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (!left) clearInterval(timer); }, 1000);
   }
-  app.querySelector('#back').onclick = () => go('home');
+  app.querySelector('#back').onclick = () => go(bonus ? 'plus' : archiveDay ? 'archive' : 'home');
   const ctx = {
-    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, week: real ? window.PZ_GEN.weekNo(dayNum(t)) : null,
+    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, archiveDay, bonus, week: real || archiveDay ? window.PZ_GEN.weekNo(dayNum(t)) : null,
     el: app.querySelector('#stage'),
     useHint() {
-      if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
       if (mode === 'sprout') return true;
+      const remaining = extraHints();
+      if (remaining) {
+        S.plusHint = {day:today(), used:4-remaining}; save(); hintLbl(); return true;
+      }
+      if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
       if (S.coins >= 30) { S.coins -= 30; save(); sync('pz_use_hint'); return true; }
       toast('코인이 부족해요. 퍼즐을 풀어 코인을 모아요'); return false;
     },
     timeBonus: () => limit ? Math.min(left, 60) : 0,
     timeLeft: () => left,
-    done(res) { clearInterval(timer); finish(idx, real, res, t); }
+    done(res) { clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t); }
   };
   let hintFn = null;
   // 힌트 함수는 새로 보여 줄 것이 있는지 먼저 보고, 있을 때만 ctx.useHint() 로 값을 받아요
@@ -709,7 +725,7 @@ function dailyThree(ctx, idx, day, saved) {
       done(x) {
         res.push({ score: Math.max(0, x.score), clean: x.clean ?? x.score >= 130, golden: x.golden || 0, made: sub.made });
         if (res.length === ROUNDS.length) return fin();
-        S.course = { day, i: idx, mode: ctx.mode, res: res.slice(), left: ctx.timeLeft() }; save();
+        if (!ctx.archiveDay) { S.course = { day, i: idx, mode: ctx.mode, res: res.slice(), left: ctx.timeLeft() }; save(); }
         run(); window.scrollTo(0, 0);
       }
     };
@@ -734,7 +750,7 @@ function treasure(ctx) {
   const run = () => {
     stage.innerHTML = `<section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b>보물 지도 ${i + 1} / 5칸</b><span style="color:var(--muted)">${names[i]} 칸</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px">${names.map((n, k) => `<div style="height:10px;border-radius:999px;background:${k < i ? 'var(--mint)' : k === i ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div></section>`;
-    const lv = levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, isle: steps[i], level: lv, slot: TREASURE_SLOT, t: ctx.week != null ? spanT(DAILY_T[TREASURE_SLOT], ctx.mode) : tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
+    const lv = ctx.bonus ? Math.floor(ctx.rng()*12) : levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, isle: steps[i], level: lv, slot: TREASURE_SLOT, t: ctx.week != null ? spanT(DAILY_T[TREASURE_SLOT], ctx.mode) : tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
     MOD[steps[i]](sub, true);
   };
   const fin = () => {
@@ -1022,6 +1038,7 @@ function endRun(answer) {
 /* 결과와 보상 지급 */
 // day: 퍼즐을 시작한 날. 자정을 넘겨 끝내도 그날 섬의 기록으로 남아요
 function finish(idx, real, res, day = today()) {
+  if (real && S.log[day]) return go('home');
   view = 'result';
   const stars = starsOf(res.score, S.mode), t = day, isl = ISLANDS[idx];
   S.lv = (S.lv || fresh().lv).slice(); S.lv[idx] = levelOf(idx) + 1; S.golden += res.golden || 0; if (real) delete S.course; save();
@@ -1059,6 +1076,7 @@ function finish(idx, real, res, day = today()) {
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
       <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">${t === today() ? '내일' : '오늘 퍼즐도'} ${t === today() ? '오면' : '풀면'} ${S.streak + 1}일</div></div></section>`
       : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
+    ${real ? islandCard(true) : ''}
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">${real ? '친구도 오늘 같은 문제를 풀어요. 결과를 보내 겨뤄 보세요 (정답은 숨겨져요)' : '친구에게 보낼 결과 (정답은 숨겨져요)'}</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
@@ -1087,7 +1105,7 @@ function renderRewards() {
   if (tab === 'shop') body = `<div style="display:flex;flex-direction:column;gap:10px">${shop.map(([id, n, d, p, c]) => `<div class="card row" style="align-items:center;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:${c};flex:none"></span><div style="flex:1"><b>${n}</b><div style="font-size:12px;color:var(--muted)">${d}</div></div><button class="btn main" data-buy="${id}" data-p="${p}" style="min-height:44px;font-size:13px" ${(id === 'shield' && S.shields >= 2) || S.coins < p ? 'disabled' : ''}>코인 ${p}</button></div>`).join('')}
     ${Ads.canShow() ? `<div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn line" data-ad="hint" style="min-height:44px;font-size:13px">광고 보고 힌트 1개</button><button class="btn line" data-ad="shield" style="min-height:44px;font-size:13px" ${S.shields >= 2 ? 'disabled' : ''}>광고 보고 방파제</button></div>` : ''}
     <p class="note">코인은 퍼즐로만 모을 수 있어요. 결제로 점수나 순위를 살 수 없어요.</p>
-    <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
+    <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : isPlus() ? '플러스 이용 중에는 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
   app.innerHTML = `<div class="top"><div><h1 style="margin:0;font-size:28px">보상함</h1></div><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
     <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${body}
     ${me ? '' : `<button class="btn" id="reset" style="color:var(--muted);font-size:13px;font-weight:500;min-height:44px">${resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '시험용: 기록 초기화'}</button>`}</div>
@@ -1165,37 +1183,133 @@ function renderAccount() {
 }
 
 /* 퍼즐라고 플러스 소개 (결제는 Google Play 출시 때 연결) */
-let plusPlan = 'year';
-function renderPlus() {
-  view = 'plus';
-  const perks = [
-    ['지난 섬 다시 풀기', '바빠서 놓친 요일 퍼즐도 나중에 풀 수 있어요.'],
-    ['가족 프로필 6명', '아이는 보호자 계정 아래 프로필로 들어와요. 랭킹도 진짜 가족끼리.'],
-    ['주말 보너스 섬', '토요일마다 플러스에만 있는 퍼즐이 하나 더 열려요.'],
-    ['광고 없이', '힌트와 방파제를 광고 대신 매주 받아요.'],
-    ['힌트 하루 3개', '막히면 코인 아끼지 말고 쓰세요.']
-  ];
-  const plans = [['month', '한 달씩', '3,900원', '언제든 해지'], ['year', '1년 한 번에', '39,000원', '한 달에 3,250원꼴']];
-  const waiting = !!S.plusWait;
-  app.innerHTML = `<div class="dark">
-    <div class="top"><button class="iconbtn" data-go="home" aria-label="홈으로">${ICON.back}</button><span style="font-weight:700">퍼즐라고 플러스</span><span style="width:44px"></span></div>
-    <div class="pad" style="padding-top:6px">
-      <h1 style="margin:0;font-size:28px;line-height:1.3">더 풀고 싶은<br>가족을 위한 플러스</h1>
-      <p style="margin:8px 0 0;font-size:14.5px;color:var(--muted)">매일 퍼즐, 별, 코인, 배지는 지금처럼 무료예요.</p></div>
-    <div class="pad" style="margin-top:18px"><section class="glass list" style="padding:4px 16px">
-      ${perks.map(([h, d]) => `<div style="align-items:flex-start"><span class="check" aria-hidden="true">✓</span><div><b style="font-size:15px">${h}</b><div style="font-size:13px;color:var(--muted);margin-top:1px">${d}</div></div></div>`).join('')}
-    </section></div>
-    <div class="pad" style="margin-top:18px;display:flex;flex-direction:column;gap:10px" role="radiogroup" aria-label="요금제">
-      ${plans.map(([id, n, p, sub]) => `<button class="price" data-plan="${id}" role="radio" aria-checked="${plusPlan === id}" aria-pressed="${plusPlan === id}"><div class="row" style="justify-content:space-between;align-items:center"><div><b style="font-size:16px">${n}</b><div style="font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</div></div><span class="jua" style="font-size:24px">${p}</span></div></button>`).join('')}
-    </div>
-    <div class="pad" style="margin-top:20px;padding-bottom:32px">
-      <button class="btn gold" id="plusGo" style="width:100%" ${waiting ? 'disabled' : ''}>${waiting ? '대기 명단에 올렸어요' : '출시되면 알려 주세요'}</button>
-      <p class="note" style="margin:12px 0 0">아직 결제는 받지 않아요. 눌러도 돈이 나가지 않아요.<br>Google Play에 나오면 이 기기에서 먼저 알려 드릴게요.${S.age?.band === 'teen' ? '<br>구독은 보호자와 함께 정해 주세요.' : ''}</p></div>
-  </div>`;
-  app.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { plusPlan = b.dataset.plan; renderPlus(); });
-  app.querySelector('#plusGo').onclick = () => { S.plusWait = plusPlan; save(); toast('대기 명단에 올렸어요'); renderPlus(); };
+const Island = window.PZ_ISLAND, Billing = window.PZ_PLUS;
+const previewOn = () => Billing.preview && !!S.plusPreview;
+const isPlus = () => plusOk() && (previewOn() || Billing.active());
+const extraHints = () => isPlus() ? Math.max(0, 3 - (S.plusHint?.day === today() ? S.plusHint.used : 0)) : 0;
+const header = (title, back = 'home') => `<div class="top"><button class="iconbtn" data-go="${back}" aria-label="뒤로">${ICON.back}</button><b>${title}</b><span style="width:44px"></span></div>`;
+const progressBar = p => `<span class="growth-track"><i style="width:${p.percent}%"></i></span>`;
+const distance = p => p.next ? `${p.next[1]}까지 ${p.next[0]-p.days}일` : '모든 단계를 완성했어요!';
+function islandCard(result = false) {
+  const p = Island.progress(S);
+  const unlocked = result && Island.stages[p.level][0] === p.days;
+  return `<button class="growth card" data-go="island">${Island.art(p.level)}
+    <span style="flex:1"><small>${unlocked ? '새로운 모습이 열렸어요!' : '나만의 섬 · 누적 ' + p.days + '일'}</small>
+    <strong>${p.name}</strong>${progressBar(p)}<small>${distance(p)}</small></span><b>›</b></button>`;
+}
+function renderIsland(selected) {
+  const p = Island.progress(S), level = selected ?? p.level, [n,name] = Island.stages[level];
+  app.innerHTML = header('나만의 섬') + `<div class="voyage">
+    <section class="card isle-picture">${Island.art(level)}
+      <div class="caption">
+        <div class="spread"><h1>${name}</h1><span class="tag solid">${level === p.level ? '현재 모습' : level > p.level ? '미리 보기' : '달성 완료'}</span></div>
+        <p class="detail">${level > p.level ? `앞으로 ${n-p.days}일 더 풀면 이 모습으로 자라요.` : level < p.level ? '지나온 섬의 모습이에요.' : distance(p)}</p>
+      </div></section>
+    <div><div class="spread"><h2>섬 성장 기록</h2><b class="count">누적 ${p.days}일</b></div>
+      ${progressBar(p)}<p class="detail">오늘의 섬을 끝내면 하루씩 쌓여요. 쉬어도 섬은 그대로예요. 아래 단계를 눌러 모습을 살펴보세요.</p></div>
+    <div class="route">${Island.stages.map(([d,label],i)=>`<button data-stage="${i}" aria-pressed="${i===level}" class="${i<=p.level?'earned':''}"><small>${i<=p.level?'✓ ':''}${d?d+'일':'시작'}</small>${label}</button>`).join('')}</div>
+    ${S.log[today()] ? '<p class="note">오늘의 성장을 마쳤어요. 내일 또 만나요!</p>' : '<button class="btn main" id="grow">오늘의 섬 풀기</button>'}
+    <button class="btn line" data-go="archive">지난 섬 다시 풀기</button>
+    ${plusBanner()}</div>${tabsNav('island')}`;
   bindNav();
-  window.scrollTo(0, 0);
+  app.querySelectorAll('[data-stage]').forEach(b => b.onclick = () => renderIsland(+b.dataset.stage));
+  const grow = app.querySelector('#grow');
+  if (grow) grow.onclick = () => startPlay(weekIdx(today()));
+}
+
+const archiveOpen = d => d >= '2026-12-21' && d < today() && (isPlus() || d >= addDays(today(),-3));
+let archivePage = 0;
+function renderArchive() {
+  const t = today(), count = Math.max(0, dayNum(t)-dayNum('2026-12-21'));
+  archivePage = Math.min(archivePage,Math.max(0,Math.ceil(count/7)-1));
+  const dates = Array.from({length:Math.min(7,count-archivePage*7)},(_,i)=>addDays(t,-1-archivePage*7-i));
+  app.innerHTML = header('지난 섬 보관함','island') + `<div class="voyage">
+    <h1>지난 섬 다시 풀기</h1>
+    <p class="detail">${isPlus() ? '플러스로 모든 날짜가 열렸어요.' : '최근 3일은 무료로 열려요.'} 현재 ${modeName(S.mode)} 모드로 풀어요. 다시 풀기는 출석, 성장, 순위에 반영되지 않아요.</p>
+    <section class="card" style="padding:2px 15px">${dates.map(d=>{
+      const open = archiveOpen(d), i = weekIdx(d);
+      return `<button class="line-item spread" data-date="${d}" ${!open && !plusOk()?'disabled':''}>
+        ${emblem(i,32)}<span style="flex:1"><small>${d} · ${dayName(d)}</small><br><b>${ISLANDS[i].name}</b></span>
+        <span class="count">${open ? (S.log[d]?'다시 풀기':'풀어 보기') : '플러스'} ›</span></button>`;
+    }).join('') || '<p class="note">내일부터 어제의 섬이 열려요.</p>'}</section>
+    <div class="grid g2"><button class="btn line" id="older" ${count<=(archivePage+1)*7?'disabled':''}>이전 7일</button><button class="btn line" id="newer" ${!archivePage?'disabled':''}>최근 7일</button></div>
+    ${!isPlus()?plusBanner():''}</div>`;
+  bindNav();
+  app.querySelectorAll('[data-date]').forEach(b => b.onclick = () => {
+    const d = b.dataset.date;
+    if (!archiveOpen(d)) return go('plus');
+    startPlay(weekIdx(d),d);
+  });
+  app.querySelector('#older').onclick = () => { archivePage++; go('archive'); };
+  app.querySelector('#newer').onclick = () => { archivePage--; go('archive'); };
+}
+function weekReport() {
+  const dates = Array.from({length:7},(_,i)=>addDays(today(),i-6));
+  const records = dates.map(d=>S.log[d]).filter(Boolean);
+  const avg = records.length ? Math.round(records.reduce((v,r)=>v+r.score,0)/records.length) : 0;
+  const max = Math.max(1,...records.map(r=>r.score));
+  return `<section class="card stack"><div class="spread"><h2>최근 7일 리포트</h2><b class="count">${records.length}일 완료</b></div>
+    <div class="report">${dates.map(d=>`<span>${S.log[d]?.score??'–'}<i class="${S.log[d]?'':'empty'}" style="height:${Math.max(4,(S.log[d]?.score||0)*50/max)}px"></i>${ISLANDS[weekIdx(d)].day}</span>`).join('')}</div>
+    <p class="detail">${records.length?'완료한 날 평균 '+avg+'점 · 별 '+records.reduce((v,r)=>v+r.stars,0)+'개':'오늘의 섬을 끝내면 점수와 별이 표시돼요.'}</p></section>`;
+}
+const bonusDay = () => addDays(today(), -((weekIdx(today())+2)%7));
+function replayResult(idx, day, res) {
+  const back = day ? 'archive' : 'plus';
+  view = 'replayResult';
+  app.innerHTML = header(day ? '다시 풀기 완료' : '보너스 섬 완료',back) + `<div class="voyage">
+    <section class="hero"><small>${day || '이번 주 특별 섬'}</small><h1>${ISLANDS[idx].name}</h1><div class="jua">${res.score}점</div></section>
+    <div class="card list">${res.lines.map(([k,v])=>`<div class="spread"><span>${esc(k)}</span><b>${v}점</b></div>`).join('')}</div>
+    <p class="detail">연습 결과예요. 기존 기록과 오늘의 보상은 그대로예요.</p>
+    <button data-go="${back}" class="btn main">${day?'다른 날짜 고르기':'플러스로 돌아가기'}</button><button data-go="home" class="btn line">홈으로</button></div>`;
+  bindNav(); window.scrollTo(0,0);
+}
+
+async function billingAction(action, pkg) {
+  if (!Billing.enabled || !plusOk() || Billing.busy) return;
+  const pending = Billing.request(action,pkg);
+  if (view === 'plus') renderPlus();
+  try {
+    await pending;
+    if (action !== 'load') toast(Billing.active() ? '플러스 이용권을 확인했어요' : '사용 가능한 이용권이 없어요');
+  } catch(e) {
+    if (action !== 'load') toast(e?.userCancelled || String(e?.code)==='1' ? '구매를 취소했어요' : '스토어 연결을 확인하고 다시 시도해 주세요');
+  } finally {
+    if (['plus','island','archive','home'].includes(view)) refresh();
+  }
+}
+function renderPlus() {
+  const active = isPlus(), store = Billing.enabled, busy = Billing.busy;
+  const previewButton = Billing.preview ? `<button class="btn ${active?'line':'gold'}" id="preview">${active?'체험 종료하고 무료로 돌아가기':'결제 없이 플러스 체험하기'}</button>
+    <small>이 PC의 개발 화면에서만 체험할 수 있어요. 결제나 자동 갱신은 없어요.</small>` : '';
+  const offers = Billing.offers;
+  const terms = window.PZ_CONFIG?.termsUrl;
+  const shop = store ? `<div class="stack">
+    ${busy?'<p role="status">스토어 확인 중…</p>':''}
+    ${!active && !busy && offers.length && terms ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${pkg.packageType==='ANNUAL'?'연간':'월간'} 구독하기</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
+    ${!active && !busy && (!offers.length || !terms) ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
+    <small>구독 기간마다 표시된 금액으로 자동 갱신돼요. 스토어 구독 설정에서 해지할 수 있어요.</small>
+    <div class="grid g2"><button class="btn line" id="restore" ${busy?'disabled':''}>구매 복원</button><button class="btn line" id="reload" ${busy?'disabled':''}>다시 확인</button></div>
+    <a class="mutelink" target="_blank" rel="noopener" href="${window.Capacitor.getPlatform()==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions'}">구독 관리</a>
+    <div><a href="privacy.html">개인정보처리방침</a> ${terms?` · <a href="${esc(terms)}">이용약관</a>`:''}</div></div>` : '';
+  app.innerHTML = header('퍼즐라고 플러스') + `<div class="voyage">
+    <section class="hero"><div class="spread"><span class="tag solid">${active ? (previewOn()?'플러스 체험 중':'플러스 이용 중'):'PLUS'}</span>${ICON.crown()}</div>
+    <h1 style="margin:14px 0 6px">${active?'오늘은 어떤 섬에 갈까요?':'놓친 섬도 내 속도로'}</h1>
+    <p>${active?'오늘 남은 플러스 힌트 '+extraHints()+' / 3개':'어제의 퍼즐부터 첫 번째 섬까지 다시 만나요.'}</p>
+    <button data-go="archive" class="btn white">${active?'지난 섬 모두 보기':'최근 3일 무료로 풀기'}</button></section>
+    ${active ? `<section class="card stack"><div class="spread"><h2>이번 주 보너스 섬</h2>${emblem(6,32)}</div><p class="detail">매주 토요일에 바뀌는 미니 퍼즐 5개예요. 출석과 순위에는 반영되지 않아요.</p><button class="btn mint" id="bonus">보물 지도 도전하기</button></section>${weekReport()}` : `<section class="card list">
+    ${[['지난 섬 전체 이용','첫 공개일부터 어제까지 날짜를 골라 다시 풀어요.'],['하루 힌트 3개','오늘의 섬과 연습에서 코인보다 먼저 써요.'],['주말 보너스 섬','토요일마다 새로운 보물 지도 5문제를 열어요.'],['최근 7일 리포트','요일별 점수와 평균, 모은 별을 한눈에 봐요.'],['광고 없이 즐기기','보상형 광고 버튼도 숨겨요.']].map(([h,d])=>`<div><span class="check">✓</span><div><b>${h}</b><p class="detail">${d}</p></div></div>`).join('')}</section>
+    ${store?'':'<section class="card"><div class="spread"><b>출시 예정 가격</b><span class="count">연간 약 17% 할인</span></div><div class="spread" style="margin-top:10px"><span>월 3,900원</span><span>연 39,000원</span></div><small>현재 이 화면에서는 결제할 수 없어요.</small></section>'}`}
+    ${previewButton}${shop}
+    <button class="btn line" data-go="home">홈으로</button></div>`;
+  bindNav();
+  if (active) app.querySelector('#bonus').onclick = () => startPlay(6,null,true);
+  const demo = app.querySelector('#preview');
+  if (demo) demo.onclick = () => { S.plusPreview = !previewOn(); save(); go('plus'); };
+  if (store) {
+    app.querySelector('#restore').onclick = () => billingAction('restore');
+    app.querySelector('#reload').onclick = () => billingAction('load');
+    app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>billingAction('buy',offers[+b.dataset.buy]));
+  }
 }
 
 /* 처음 켤 때: 연령 확인 */
@@ -1221,7 +1335,7 @@ function renderAgeGate() {
     const first = !S.age;
     S.age = { band, acct, at: today() };
     if (first && band === 'child' && !S.plays) S.mode = 'sprout';
-    save(); go(duel ? 'run' : 'home');
+    save(); go(duel ? 'run' : 'home'); billingAction('load');
   };
   ok.onclick = () => { if (sel.value) done(ageBandOf(+sel.value), new Date().getFullYear() - +sel.value - 1 >= 14); };
   app.querySelector('#ageSkip').onclick = () => done('child');
@@ -1259,7 +1373,11 @@ function renderRanking() {
 }
 
 duel = readDuel();
-if (!S.age) renderAgeGate(); else if (duel) go('run'); else renderHome();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Billing.enabled) billingAction('load');
+});
+billingAction('load');
+if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else renderHome();
 // 쓸 곳이 없던 캐릭터 모자는 상점에서 뺐어요. 이미 산 손님에게는 코인을 돌려줘요(계정 기록은 서버 0002 파일이 돌려줘요)
 if (S.hat && !S.account) { S.hat = false; S.coins += 120; save(); refresh(); toast('캐릭터 모자가 없어져서 코인 120개를 돌려드렸어요'); }
 // 안드로이드 앱: 뒤로 버튼(또는 뒤로 가기 몸짓)

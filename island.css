@@ -1,0 +1,40 @@
+.demo-badge{background:var(--teal2);color:white;font-size:12px;text-align:center;padding:6px}
+.demo-badge a{color:#ffda86}
+nav.tabs{grid-template-columns:repeat(4,1fr)}
+.voyage{display:grid;gap:16px;padding:10px 18px 30px}
+.voyage h1,.voyage h2,.voyage p{margin:0}
+.voyage h1{font-size:28px;line-height:1.25}
+.voyage h2{font-size:21px}
+.voyage small,.growth small,.voyage .detail{font-size:13px;color:var(--muted);line-height:1.6}
+.voyage .hero p,.voyage .hero small{color:#d8f7eb}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seascape{display:block;width:100%;height:auto}
+.growth{display:flex;align-items:center;gap:13px;width:100%;text-align:left;padding:10px}
+.growth .seascape{width:32%;border-radius:10px;border:var(--b)}
+.growth strong{font-size:16px}
+.growth small{display:block;font-size:12px}
+.growth-track{display:block;background:var(--sand);height:10px;border-radius:9px;overflow:hidden;margin:7px 0}
+.growth-track i{display:block;height:100%;background:var(--mint);border-radius:inherit}
+.isle-picture{padding:0;overflow:hidden}
+.isle-picture .caption{padding:14px 16px}
+.isle-picture h1{font-size:24px}
+.voyage .route{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.route button{border:1.6px solid var(--ink);border-radius:12px;padding:10px 2px;background:var(--card);font-size:13px;font-weight:700;word-break:keep-all}
+.route button small{display:block;font-size:12px}
+.route button[aria-pressed=true]{box-shadow:var(--sh-sm);background:var(--orange)}
+.route button[aria-pressed=true] small{color:var(--ink)}
+.route button.earned:not([aria-pressed=true]){background:var(--mintbg)}
+.voyage .stack{display:grid;gap:12px}
+.voyage .line-item{padding:12px 0;text-align:left;border-bottom:1px solid var(--sand);width:100%;font-size:14px}
+.voyage .line-item:last-child{border:0}
+.voyage .price{width:100%;text-align:left}
+.voyage .hero .btn{width:100%;margin-top:16px}
+.voyage .hero .jua{font-size:30px}
+.voyage .count{color:var(--teal);font-weight:700;font-size:13px}
+.voyage .mutelink{font-size:13px;text-decoration:underline;color:var(--muted);min-height:42px}
+.voyage .detail{word-break:keep-all}
+.voyage .report{display:flex;align-items:end;gap:8px;height:94px}
+.voyage .report span{flex:1;text-align:center;font-size:12px}
+.voyage .report i{display:block;border-radius:6px;background:var(--mint);margin:4px auto;width:80%}
+.voyage .report i.empty{background:var(--sand)}
+@media(max-width:360px){.growth .seascape{width:26%}.growth{gap:8px}.route button{font-size:12px}}
