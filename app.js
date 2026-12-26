@@ -49,7 +49,7 @@ const EMBLEM = [
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
 const plusOk = () => !!S.age && S.age.band !== 'child' && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 전체 · 매일 힌트 3개 · 7일 리포트') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
-const MODES = [{ id: 'sprout', name: '새싹', who: '어린이' }, { id: 'tree', name: '나무', who: '성인' }, { id: 'forest', name: '숲', who: '성인 심화' }];
+const MODES = [{ id: 'sprout', name: '새싹', who: '쉬움' }, { id: 'tree', name: '나무', who: '보통' }, { id: 'forest', name: '숲', who: '어려움' }];
 /* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
    - 섬마다 푼 횟수(연습 포함)가 곧 단계예요. 1단계는 가장 쉬운 문제로 시작해요.
    - RAMP번 풀면 그 모드에서 가장 어려운 구간에 닿아요. 숲 모드는 중간부터, 새싹 모드는 중간까지만 올라가요.
@@ -1284,11 +1284,12 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     <div class="row" style="justify-content:center;margin-top:12px" role="img" aria-label="별 3개 중 ${stars}개">${[0, 1, 2].map(k => ICON.star(k === 1 ? 64 : 52, k < stars)).join('')}</div>
     <div class="jua" style="font-size:56px;line-height:1.1;color:var(--teal2)">${res.score}<span style="font-size:24px">점</span></div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
+    ${real && S.plays === 1 ? islandCard(true) : ''}
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
       <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">${t === today() ? '내일' : '오늘 퍼즐도'} ${t === today() ? '오면' : '풀면'} ${S.streak + 1}일</div></div></section>`
       : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
-    ${real ? islandCard(true) : ''}
+    ${real && S.plays !== 1 ? islandCard(true) : ''}
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">${real ? '친구도 오늘 같은 문제를 풀어요. 결과를 보내 겨뤄 보세요 (정답은 숨겨져요)' : '친구에게 보낼 결과 (정답은 숨겨져요)'}</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
@@ -1533,34 +1534,71 @@ function renderPlus() {
   }
 }
 
-/* 처음 켤 때: 연령 확인 */
+/* 첫 방문과 계정 화면의 연령 재설정은 별도 동선이다. 난이도는 권한에 영향을 주지 않는다. */
+function welcomeToday() {
+  const i = weekIdx(today()), island = ISLANDS[i];
+  return `${emblem(i,34)}<div><small>${island.day}요일 · ${i === 6 ? '미니 퍼즐 5개' : '오늘의 3문제'}</small><strong>${island.name}</strong></div>`;
+}
 function renderAgeGate() {
   clearInterval(timer); view = 'age';
-  const y = new Date().getFullYear();
-  const years = Array.from({ length: 100 }, (_, i) => y - i);
-  app.innerHTML = `<div class="pad" style="display:flex;flex-direction:column;gap:18px;padding-top:36px;min-height:100vh">
-    <img src="logo.png" alt="퍼즐라고" style="width:190px;margin:0 auto;mix-blend-mode:multiply">
-    <div class="week"><div class="grid g7" style="gap:2px">${ISLANDS.map((x, i) => `<div class="day"><i style="width:38px;height:38px;border-style:solid">${emblem(i, 24)}</i>${x.day}<small>${x.short}</small></div>`).join('')}</div></div>
-    <h1 style="margin:0;font-size:26px;line-height:1.35;text-align:center">요일마다 다른 섬,<br>하루에 섬 하나씩.</h1>
-    <section class="card" style="display:flex;flex-direction:column;gap:10px;padding:18px">
-      <label for="birthYear" style="font-size:15px;font-weight:700">태어난 해를 골라 주세요</label>
-      <p style="margin:-6px 0 4px;font-size:13px;color:var(--muted)">나이에 맞는 난이도와 화면을 보여 드려요.</p>
-      <select id="birthYear" class="field"><option value="">선택해 주세요</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
-      <button class="btn gold" id="ageOk" disabled>시작하기</button>
-      <button class="btn" id="ageSkip" style="color:var(--muted);font-size:14px;font-weight:500;min-height:44px">말하고 싶지 않아요</button>
-    </section>
-    <p class="note" style="margin:0 0 24px">태어난 해는 저장하지 않아요. 이 기기에 연령대만 기억해요.</p>${helpLinks()}</div>`;
-  const sel = app.querySelector('#birthYear'), ok = app.querySelector('#ageOk');
-  sel.onchange = () => { ok.disabled = !sel.value; };
-  const done = (band, acct = false) => {
-    const first = !S.age;
-    S.age = { band, acct, at: today() };
-    if (first && band === 'child' && !S.plays) S.mode = 'sprout';
-    save(); go(duel ? 'run' : 'home'); billingAction('load');
+  const first = !S.age;
+  const year = new Date().getFullYear();
+  const years = Array.from({length:100}, (_,i) => year-i);
+  const ageField = `<label for="birthYear">태어난 해</label>
+    <select id="birthYear" autocomplete="off" class="field"><option value="">선택 안 함</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
+    <p class="note">출생연도는 저장하지 않아요. 연령대와 계정 이용 가능 여부만 기기에 기억해요.</p>`;
+  let mode = first && !S.plays ? 'sprout' : S.mode;
+  if (first) {
+    renderedDay = today();
+    app.innerHTML = `<div class="welcome pad">
+      <img class="welcome-logo" src="logo.png" alt="퍼즐라고">
+      <h1>${duel ? '친구의 도전장이 왔어요!' : '오늘의 퍼즐로 섬을 키워요'}</h1>
+      <p>${duel ? '친구와 같은 문제를 풀고 기록을 비교해요.' : '매일 퍼즐을 마치면 작은 모래톱이 자라요.'}</p>
+      <div class="welcome-map">${Island.art(6)}
+        <div class="welcome-today" id="todayPreview">${duel ? emblem(6,34)+'<div><small>친구와 이어달리기</small><strong>'+modeName(duel.mode)+' 모드 · '+duel.score+'문제</strong></div>' : welcomeToday()}</div>
+      </div>
+      ${duel ? '' : `<fieldset class="welcome-level"><legend>난이도 선택</legend>
+        <div class="grid g3">${MODES.map(m => `<button class="mode" data-level="${m.id}" aria-pressed="${mode===m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
+      </fieldset>`}
+      <button class="btn gold" id="quickStart">${duel ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
+      <div class="welcome-options"><p class="welcome-info" id="ageInfo">출생연도를 입력하지 않으면 보호 모드로 시작해요.<br>로그인과 결제 없이 이 기기에만 기록해요.</p>
+      <details class="welcome-age"><summary>출생연도 입력 (선택)</summary>${ageField}</details></div>
+      ${helpLinks()}
+    </div>`;
+    app.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
+      mode = b.dataset.level;
+      app.querySelectorAll('[data-level]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    });
+  } else {
+    app.innerHTML = `<div class="pad stack"><h1>태어난 해 다시 고르기</h1>${ageField}
+      <button class="btn gold" id="ageOk" disabled>저장하기</button>
+      <button class="btn line" id="ageCancel">취소</button>${helpLinks()}</div>`;
+    app.querySelector('#ageCancel').onclick = () => go('account');
+  }
+  const sel = app.querySelector('#birthYear');
+  const ok = app.querySelector(first ? '#quickStart' : '#ageOk');
+  sel.onchange = () => {
+    if (!first) { ok.disabled = !sel.value; return; }
+    app.querySelector('#ageInfo').textContent = sel.value
+      ? '선택한 연령대에 맞춰 이용할 수 있는 기능을 설정해요.'
+      : '출생연도 없이 보호 모드로 시작해요. 기록은 이 기기에만 남아요.';
   };
-  ok.onclick = () => { if (sel.value) done(ageBandOf(+sel.value), new Date().getFullYear() - +sel.value - 1 >= 14); };
-  app.querySelector('#ageSkip').onclick = () => done('child');
+  ok.onclick = () => {
+    const birth = Number(sel.value);
+    const supplied = years.includes(birth);
+    if (!supplied && !first) return;
+    S.age = {band:supplied ? ageBandOf(birth) : 'child', acct:supplied && new Date().getFullYear()-birth-1 >= 14, at:today()};
+    if (first) S.mode = mode;
+    save();
+    if (duel) go('run');
+    else if (!first) go('account');
+    else if (S.log[today()]) go('home');
+    else { startPlay(weekIdx(today())); window.scrollTo(0,0); }
+    billingAction('load');
+  };
+  window.scrollTo(0,0);
 }
+
 
 /* 랭킹: 서버가 확인한 이번 주 기록만 보여 줘요. 가족 랭킹은 진짜로 연결할 수 있을 때 넣어요 */
 function renderRanking() {
@@ -1600,6 +1638,10 @@ function checkDay() {
   const day = today();
   if (day !== renderedDay) {
     renderedDay = day;
+    if (!S.age && view === 'age' && !duel) {
+      const preview = app.querySelector('#todayPreview');
+      if (preview) preview.innerHTML = welcomeToday();
+    }
     if (S.age && ['home','island','archive','ranking','plus','rewards'].includes(view)) refresh();
   }
   clearTimeout(midnightTimer);
