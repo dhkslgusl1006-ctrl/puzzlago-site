@@ -47,7 +47,7 @@ const EMBLEM = [
   `<path d="M7 16h26v15H7zM7 16a13 8 0 0 1 26 0M18 21h4v5h-4z" ${G}/>`
 ];
 const emblem = (i, size = 40) => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${EMBLEM[i]}</svg>`;
-const plusOk = () => ['adult','teen','demo'].includes(S.age?.band) && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
+const plusOk = () => (Billing.testOnly ? S.age?.band==='adult' : ['adult','teen','demo'].includes(S.age?.band)) && (!window.Capacitor?.isNativePlatform?.() || Billing.enabled);
 const plusBanner = (title = '퍼즐라고 플러스', sub = '지난 섬 전체 · 매일 힌트 3개 · 7일 리포트') => plusOk() ? `<button class="plus-banner" data-go="plus"><span class="crown">${ICON.crown()}</span><span style="flex:1"><b style="font-size:16px">${title}</b><span style="display:block;font-size:12.5px;color:var(--muted);margin-top:2px">${sub}</span></span><span aria-hidden="true" style="font-size:22px;font-weight:700">›</span></button>` : '';
 const MODES = [{ id: 'sprout', name: '새싹', who: '쉬움' }, { id: 'tree', name: '나무', who: '보통' }, { id: 'forest', name: '숲', who: '어려움' }];
 /* 난이도 단계 (연습과 새 단계 계산에만 써요. 오늘의 문제는 날짜로 정해서 단계와 상관없이 모두 같아요)
@@ -1614,8 +1614,15 @@ function replayResult(idx, day, res) {
   bindNav(); window.scrollTo(0,0);
 }
 
+let testStoreConsent = false;
+Billing.onChange(() => {
+  if (!plusOk() || !['plus','home','island','archive'].includes(view)) return;
+  if (view==='plus' && !Billing.active()) billingAction('load');
+  else refresh();
+});
 async function billingAction(action, pkg) {
   if (!Billing.enabled || !plusOk() || Billing.busy) return;
+  if (Billing.testOnly && !testStoreConsent) return;
   const pending = Billing.request(action,pkg);
   if (view === 'plus') renderPlus();
   try {
@@ -1653,23 +1660,29 @@ function renderPlus(selected = null) {
   }[Billing.status];
   const canBuy = !active && !busy && !Billing.error && !Billing.pending && Billing.saleOpen && offers.length>0;
   const confirm = canBuy && offers.includes(selected);
-  const platformName = store && window.Capacitor.getPlatform()==='ios'?'App Store':'Google Play';
+  const platformName = Billing.testOnly ? 'RevenueCat Test Store' : store && window.Capacitor.getPlatform()==='ios'?'App Store':'Google Play';
   const offerName = pkg => pkg.packageType==='ANNUAL'?'연간':'월간';
-  const shop = store ? `<section class="card stack subscription">
+  const needsConsent = Billing.testOnly && !testStoreConsent;
+  const shop = needsConsent ? `<section class="card stack subscription"><h2>구독 테스트 전용</h2>
+    <p class="detail">실제 결제는 없어요. 연결하면 RevenueCat으로 익명 고객 식별자, 기기·앱 정보와 테스트 구매 내역이 전송될 수 있어요. 연결하지 않아도 무료 퍼즐은 이용할 수 있어요.</p>
+    <a href="test-info.html">테스트 정보 처리 안내</a>
+    <button id="startTestStore" class="btn main">테스트에 동의하고 연결</button>
+    <button data-go="home" class="btn line">연결하지 않고 돌아가기</button></section>` : store ? `<section class="card stack subscription">
+    ${Billing.testOnly?'<b class="tag solid">RevenueCat 테스트 · 실제 청구 없음</b>':''}
     <h2>${confirm?'구독 전 확인':active?'이용권 관리':'구독 및 복원'}</h2>
     ${busy?'<p role="status">스토어 확인 중…</p>':''}
     ${!busy && notice?`<p class="detail" role="status">${notice}</p>`:''}
     ${!busy && Billing.pending?'<button class="btn line" id="clearPending">스토어에서 결제 취소를 확인했어요</button>':''}
     ${canBuy && !confirm ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${offerName(pkg)} 선택</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
     ${confirm?`<div class="spread"><b>플러스 ${offerName(selected)}</b><strong>${esc(selected.product.priceString)}</strong></div>
-      <p class="detail">${platformName}에서 결제를 확정하면 ${selected.packageType==='ANNUAL'?'1년':'1개월'}마다 위 금액으로 자동 갱신돼요. 구독 관리에서 해지할 수 있어요.</p>`:''}
+      <p class="detail">${Billing.testOnly?"모의 구매 결과를 선택해 주세요. 실제 결제는 없어요.":`${platformName}에서 결제를 확정하면 ${selected.packageType==='ANNUAL'?'1년':'1개월'}마다 위 금액으로 자동 갱신돼요. 구독 관리에서 해지할 수 있어요.`}</p>`:''}
     ${!active && !busy && !notice && !canBuy ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
-    <p class="detail">이용권은 ${platformName} 구매 계정을 기준으로 복원해요. 이 기기에서는 다른 퍼즐라고 계정도 혜택을 함께 써요. 하루 추가 힌트 3개도 이 기기에서 나눠 써요.</p>
-    <p class="detail">앱에서 로그아웃하거나 계정을 삭제해도 구독은 해지되지 않아요. 다른 스토어로는 이전되지 않아요.</p>
-    <div><a href="privacy.html">개인정보처리방침</a> ${terms?` · <a href="${esc(terms)}" target="_blank" rel="noopener">이용약관</a>`:''}</div>
-    ${confirm?`<button id="continueBuy" class="btn main">${platformName} 결제로 이동</button><button id="cancelBuy" class="btn line">선택 취소</button>`:
+    ${Billing.testOnly ? '<p class="detail">테스트 구독은 빠르게 갱신·만료돼요. 실제 스토어 구매나 결제 내역에는 반영되지 않아요.</p>' : `<p class="detail">이용권은 ${platformName} 구매 계정을 기준으로 복원해요. 이 기기에서는 다른 퍼즐라고 계정도 혜택을 함께 써요. 하루 추가 힌트 3개도 이 기기에서 나눠 써요.</p>
+    <p class="detail">앱에서 로그아웃하거나 계정을 삭제해도 구독은 해지되지 않아요. 다른 스토어로는 이전되지 않아요.</p>`}
+    <div><a href="${Billing.testOnly?'test-info.html':'privacy.html'}">${Billing.testOnly?'테스트 정보 처리 안내':'개인정보처리방침'}</a> ${terms?` · <a href="${esc(terms)}" target="_blank" rel="noopener">이용약관</a>`:''}</div>
+    ${confirm?`<button id="continueBuy" class="btn main">${Billing.testOnly?"모의 구매 열기":platformName+" 결제로 이동"}</button><button id="cancelBuy" class="btn line">선택 취소</button>`:
       `<div class="grid g2"><button class="btn line" id="restore" ${busy?'disabled':''}>구매 복원</button><button class="btn line" id="reload" ${busy?'disabled':''}>다시 확인</button></div>`}
-    <a class="mutelink" target="_blank" rel="noopener" href="${window.Capacitor.getPlatform()==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions'}">구독 관리</a>
+    ${Billing.testOnly?'':`<a class="mutelink" target="_blank" rel="noopener" href="${window.Capacitor.getPlatform()==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions'}">구독 관리</a>`}
     </section>` : '';
   app.innerHTML = header('퍼즐라고 플러스') + `<div class="voyage">
     <section class="hero plus-hero"><div class="spread"><span class="tag solid">${active ? (previewOn()?'플러스 체험 중':'플러스 이용 중'):'PLUS'}</span>${ICON.crown()}</div>
@@ -1697,7 +1710,12 @@ function renderPlus(selected = null) {
   };
   const previewButtonEl = Billing.preview && app.querySelector('#preview');
   if (previewButtonEl) previewButtonEl.onclick = () => { S.plusPreview = !previewOn(); save(); go('plus'); };
-  if (store) {
+  if (needsConsent) {
+    app.querySelector('#startTestStore').onclick = () => {
+      testStoreConsent = true;
+      billingAction('load');
+    };
+  } else if (store) {
     if (confirm) {
       app.querySelector('#continueBuy').onclick = () => billingAction('buy',selected);
       app.querySelector('#cancelBuy').onclick = () => renderPlus();
@@ -1705,9 +1723,9 @@ function renderPlus(selected = null) {
       return;
     }
     const clear = app.querySelector('#clearPending');
-    if (clear) clear.onclick = () => { Billing.clearPending(); billingAction('load'); };
+    if (clear) clear.onclick = () => { Billing.clearPending(); billingAction('refresh'); };
     app.querySelector('#restore').onclick = () => billingAction('restore');
-    app.querySelector('#reload').onclick = () => billingAction('load');
+    app.querySelector('#reload').onclick = () => billingAction('refresh');
     app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>renderPlus(offers[+b.dataset.buy]));
   }
 }
