@@ -195,7 +195,10 @@ function leaveAccount(erase = false) {
   } catch { storageFailed(); if (!erase) return false; cleaned = false; }
   clearTimeout(me?.retry);
   me = null;
+  // 이용권은 스토어 기준이다. 계정이 바뀌어도 이 기기의 당일 추가 힌트 사용량은 유지한다.
+  const quota = Billing.enabled && S.plusHint?.day === today() ? S.plusHint : null;
   S = Object.assign(fresh(), { age: S.age, mode: S.mode });
+  if (quota) S.plusHint = quota;
   if (!save()) {
     try { localStorage.removeItem(KEY); } catch { cleaned = false; }
   }
@@ -1407,7 +1410,7 @@ function renderAccount() {
         <div class="pad"><section class="card" style="display:grid;gap:16px">
           <b>${esc(owner.nickname || '내 계정')} 계정을 삭제할까요?</b>
           <p style="margin:0">퍼즐라고의 별명, 풀이 기록, 섬 성장, 보상과 랭킹이 사라져요. 이 기기에 남은 미전송 기록도 삭제되며 복구할 수 없어요.</p>
-          <p class="note">카카오·구글 등 원래 로그인 계정은 유지돼요. 다른 기기에 남은 기록은 해당 기기에서 지워 주세요.</p>
+          <p class="note">${Billing.enabled?'스토어 구독은 별도로 해지해야 해요. ':''}카카오·구글 등 원래 로그인 계정은 유지돼요. 다른 기기에 남은 기록은 해당 기기에서 지워 주세요.</p>
           <button class="btn line" data-go="account" id="cancelDelete">취소하고 돌아가기</button>
           <button class="btn" style="color:var(--bad)" id="confirmDelete">계정과 기록 영구 삭제</button>
         </section></div>`;
@@ -1625,7 +1628,18 @@ async function billingAction(action, pkg) {
     if (['plus','island','archive','home'].includes(view)) refresh();
   }
 }
-function renderPlus() {
+function membershipSummary() {
+  const m = Billing.membership();
+  if (!m) return '';
+  const period = {annual:'연간',monthly:'월간'}[m.period] || '';
+  const label = m.renew===true ? '다음 갱신 예정일' : m.renew===false ? '이용 종료 예정일' : '이용 기한';
+  return `<section class="card stack"><div class="spread"><b>퍼즐라고 플러스 ${period}</b>
+    <span class="tag">${m.sandbox?'테스트':m.issue?'결제 확인 필요':m.renew===false?'갱신 중지':'이용 중'}</span></div>
+    ${m.expires?`<p class="detail">${label} · ${ymd(new Date(m.expires))}</p>`:''}
+    ${m.issue?'<p role="status">스토어에서 결제 수단을 확인해 주세요.</p>':''}
+    ${m.renew===false?'<p class="detail">자동 갱신을 해지해도 남은 기간에는 혜택을 이용할 수 있어요.</p>':''}</section>`;
+}
+function renderPlus(selected = null) {
   const active = isPlus(), store = Billing.enabled, busy = Billing.busy;
   const previewButton = Billing.preview ? `<button class="btn ${active?'line':'gold'}" id="preview">${active?'체험 종료하기':'플러스 무료 체험'}</button>
     <small>개발 화면에서만 체험할 수 있어요. 결제나 자동 갱신은 없어요.</small>` : '';
@@ -1637,21 +1651,32 @@ function renderPlus() {
     empty:'복원할 플러스 이용권을 찾지 못했어요. 구매한 스토어 계정을 확인해 주세요.',
     error:'스토어에 연결하지 못했어요. 결제 내역을 확인한 뒤 다시 확인해 주세요.'
   }[Billing.status];
-  const shop = store ? `<div class="stack">
+  const canBuy = !active && !busy && !Billing.error && !Billing.pending && Billing.saleOpen && offers.length>0;
+  const confirm = canBuy && offers.includes(selected);
+  const platformName = store && window.Capacitor.getPlatform()==='ios'?'App Store':'Google Play';
+  const offerName = pkg => pkg.packageType==='ANNUAL'?'연간':'월간';
+  const shop = store ? `<section class="card stack subscription">
+    <h2>${confirm?'구독 전 확인':active?'이용권 관리':'구독 및 복원'}</h2>
     ${busy?'<p role="status">스토어 확인 중…</p>':''}
     ${!busy && notice?`<p class="detail" role="status">${notice}</p>`:''}
     ${!busy && Billing.pending?'<button class="btn line" id="clearPending">스토어에서 결제 취소를 확인했어요</button>':''}
-    ${!active && !busy && !Billing.error && !Billing.pending && offers.length && terms ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${pkg.packageType==='ANNUAL'?'연간':'월간'} 구독하기</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
-    ${!active && !busy && !notice && (!offers.length || !terms) ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
-    <small>구독 기간마다 표시된 금액으로 자동 갱신돼요. 스토어 구독 설정에서 해지할 수 있어요.</small>
-    <div class="grid g2"><button class="btn line" id="restore" ${busy?'disabled':''}>구매 복원</button><button class="btn line" id="reload" ${busy?'disabled':''}>다시 확인</button></div>
+    ${canBuy && !confirm ? offers.map((pkg,i)=>`<button class="price spread" data-buy="${i}"><b>${offerName(pkg)} 선택</b><strong>${esc(pkg.product.priceString)}</strong></button>`).join('') : ''}
+    ${confirm?`<div class="spread"><b>플러스 ${offerName(selected)}</b><strong>${esc(selected.product.priceString)}</strong></div>
+      <p class="detail">${platformName}에서 결제를 확정하면 ${selected.packageType==='ANNUAL'?'1년':'1개월'}마다 위 금액으로 자동 갱신돼요. 구독 관리에서 해지할 수 있어요.</p>`:''}
+    ${!active && !busy && !notice && !canBuy ? '<p class="detail">현재 구매 가능한 상품이 없어요.</p>':''}
+    <p class="detail">이용권은 ${platformName} 구매 계정을 기준으로 복원해요. 이 기기에서는 다른 퍼즐라고 계정도 혜택을 함께 써요. 하루 추가 힌트 3개도 이 기기에서 나눠 써요.</p>
+    <p class="detail">앱에서 로그아웃하거나 계정을 삭제해도 구독은 해지되지 않아요. 다른 스토어로는 이전되지 않아요.</p>
+    <div><a href="privacy.html">개인정보처리방침</a> ${terms?` · <a href="${esc(terms)}" target="_blank" rel="noopener">이용약관</a>`:''}</div>
+    ${confirm?`<button id="continueBuy" class="btn main">${platformName} 결제로 이동</button><button id="cancelBuy" class="btn line">선택 취소</button>`:
+      `<div class="grid g2"><button class="btn line" id="restore" ${busy?'disabled':''}>구매 복원</button><button class="btn line" id="reload" ${busy?'disabled':''}>다시 확인</button></div>`}
     <a class="mutelink" target="_blank" rel="noopener" href="${window.Capacitor.getPlatform()==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions'}">구독 관리</a>
-    <div><a href="privacy.html">개인정보처리방침</a> ${terms?` · <a href="${esc(terms)}">이용약관</a>`:''}</div></div>` : '';
+    </section>` : '';
   app.innerHTML = header('퍼즐라고 플러스') + `<div class="voyage">
     <section class="hero plus-hero"><div class="spread"><span class="tag solid">${active ? (previewOn()?'플러스 체험 중':'플러스 이용 중'):'PLUS'}</span>${ICON.crown()}</div>
     <h1 style="margin:14px 0 6px">${active?'오늘은 어느 섬으로?':'놓친 섬도 천천히'}</h1>
     <p>${active?'오늘 남은 플러스 힌트 '+extraHints()+' / 3개':'오늘의 퍼즐은 무료로, 지난 섬은 원하는 날에 다시 풀어요.'}</p>
     <button data-go="archive" class="btn white">${active?'지난 섬 모두 보기':'최근 3일 무료로 풀기'}</button></section>
+    ${active && store ? membershipSummary() : ''}
     ${!active ? previewButton : ''}
     ${active ? `<section class="card stack"><div class="spread"><h2>이번 주 보너스 섬</h2>${emblem(6,32)}</div><p class="detail">매주 토요일에 미니 퍼즐 5개가 열려요. 다음 교체일은 ${addDays(bonusDay(),7).slice(5).replace('-','월 ')}일이에요. 출석과 순위에는 반영되지 않아요.</p><button class="btn mint" id="bonus">보물 지도 도전하기</button></section><details class="live-report"><summary>최근 7일 리포트 보기</summary>${weekReport()}</details>` : comparePlus()}
     ${!store && !active ? '<section class="card stack"><div class="spread"><b>가격 검토 중</b><span class="count">판매 준비 중</span></div><div class="spread"><span>월 3,900원</span><span>연 39,000원</span></div><small>예상 가격이며 실제 출시 가격은 달라질 수 있어요. 현재 결제는 되지 않아요.</small></section>' : ''}
@@ -1673,11 +1698,17 @@ function renderPlus() {
   const previewButtonEl = Billing.preview && app.querySelector('#preview');
   if (previewButtonEl) previewButtonEl.onclick = () => { S.plusPreview = !previewOn(); save(); go('plus'); };
   if (store) {
+    if (confirm) {
+      app.querySelector('#continueBuy').onclick = () => billingAction('buy',selected);
+      app.querySelector('#cancelBuy').onclick = () => renderPlus();
+      app.querySelector('.subscription').scrollIntoView?.({block:'nearest'});
+      return;
+    }
     const clear = app.querySelector('#clearPending');
     if (clear) clear.onclick = () => { Billing.clearPending(); billingAction('load'); };
     app.querySelector('#restore').onclick = () => billingAction('restore');
     app.querySelector('#reload').onclick = () => billingAction('load');
-    app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>billingAction('buy',offers[+b.dataset.buy]));
+    app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>renderPlus(offers[+b.dataset.buy]));
   }
 }
 

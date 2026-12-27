@@ -119,3 +119,8 @@ nav.tabs{grid-template-columns:repeat(4,1fr)}
   .voyage .btn{font-size:16px;padding-inline:9px}
   .compare-plus{font-size:12px}
 }
+.subscription{scroll-margin:12px;overflow-wrap:anywhere}
+.subscription .price{background:var(--mintbg);padding:14px 12px}
+.subscription .price strong{color:var(--teal);font-size:17px}
+.subscription a{display:inline-flex;align-items:center;min-height:44px;font-size:13px}
+.subscription .mutelink{justify-content:center}

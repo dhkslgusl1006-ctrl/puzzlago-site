@@ -9,6 +9,11 @@ window.PZ_CONFIG = {
   // RevenueCat 앱별 공개 SDK 키. 비워 두면 스토어 결제를 시작하지 않아요.
   revenueCat: { android: '', ios: '' },
   termsUrl: '',
+  // 실제 스토어 상품 ID가 확정되기 전에는 판매하지 않는다.
+  plusStore: {
+    android: { sales: false, monthly: '', annual: '' },
+    ios: { sales: false, monthly: '', annual: '' }
+  },
   supabaseUrl: 'https://oxrzbmpsnuqejqrdhdmu.supabase.co',
   supabaseAnonKey: 'sb_publishable_FKyCoGGmco1YIugovZkxuA_M3TgaYvj'
 };
