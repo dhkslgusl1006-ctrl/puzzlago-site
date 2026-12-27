@@ -160,6 +160,19 @@ body:has(#opinion[open]){overflow:hidden}
 #opinion [role=alert]{color:var(--bad);font-size:14px}
 #opinion a{color:var(--teal2)}
 #opinion .spread{display:flex;justify-content:space-between;align-items:center;gap:6px}
+/* 폴더블·태블릿의 숫자 퍼즐은 문제와 입력판을 나란히 배치한다. */
+@media (min-width:640px) {
+  #app:has(#stage #kok){max-width:860px}
+  #stage:has(#kok){
+    display:grid!important;
+    grid-template-columns:minmax(0,1.1fr) minmax(270px,1fr);
+    align-items:start;
+  }
+  #stage:has(#kok)>:is(section,button){grid-column:1/-1}
+  #stage>div:has(#kok){align-self:center}
+  #stage:has(#kok) .btn{padding-inline:8px}
+  #stage:has(#kok) .eq{font-size:clamp(18px,2.7vw,23px);gap:5px}
+}
 </style>
 <link rel="stylesheet" href="island.css">
 </head>
