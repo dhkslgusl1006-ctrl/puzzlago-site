@@ -141,6 +141,25 @@ select.field{color:var(--ink);appearance:none;-webkit-appearance:none;background
 .btn.kakao{background:#FEE500;color:#191919}
 .btn.google{background:#fff;color:#1F1F1F}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.pz-opinion{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;border:var(--b);border-radius:14px;background:var(--mintbg);box-shadow:var(--sh-sm);font-weight:700;color:var(--teal2)}
+#opinion{width:min(440px,94vw);max-height:90dvh;overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--card);border:var(--b);box-shadow:var(--sh);border-radius:20px;padding:18px;word-break:keep-all}
+#opinion::backdrop{background:#112e35a8}
+body:has(#opinion[open]){overflow:hidden}
+#opinion h2{margin:0;font-size:22px;line-height:1.3}
+#opinion .op-close{font:28px system-ui;min-width:42px;height:44px}
+#opinion fieldset{padding:0;margin:8px 0 16px;border:none}
+#opinion legend,#opinion p,#opinion small{font-size:13px;color:var(--muted);margin:6px 0}
+.op-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.op-grid label{position:relative;cursor:pointer}
+.op-grid input{position:absolute;opacity:0}
+.op-grid span{display:grid;place-items:center;min-height:46px;height:100%;padding:5px;text-align:center;border:2px solid var(--sand);border-radius:12px;font-size:14px;font-weight:700}
+.op-grid input:checked+span{background:var(--teal);color:white;border-color:var(--ink)}
+.op-grid input:focus-visible+span{outline:3px solid var(--orange)}
+#opinion textarea{display:block;resize:vertical;font:inherit;width:100%;padding:10px;border:var(--b);border-radius:12px;margin-top:6px}
+#opinion .btn{width:100%;margin-top:14px}
+#opinion [role=alert]{color:var(--bad);font-size:14px}
+#opinion a{color:var(--teal2)}
+#opinion .spread{display:flex;justify-content:space-between;align-items:center;gap:6px}
 </style>
 <link rel="stylesheet" href="island.css">
 </head>

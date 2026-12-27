@@ -430,6 +430,75 @@ function go(v) { if (me?.closing) return; clearInterval(timer); if (v !== 'run')
 /* 홈 */
 const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
 let renderedDay = today();
+// 의견은 로그인 세션이나 게임 기록 없이 웹에서만 제출한다.
+function feedbackButton() {
+  if (window.Capacitor?.isNativePlatform?.() || !window.PZ_CONFIG?.supabaseUrl || !window.PZ_CONFIG.supabaseAnonKey) return '';
+  return '<button type="button" class="pz-opinion" data-feedback><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3zM7 9h10M7 13h6"/></svg>의견 남기기</button>';
+}
+function openFeedback() {
+  if (!feedbackButton() || document.getElementById('opinion')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'opinion';
+  dialog.setAttribute('aria-labelledby','op-title');
+  const topics = ['오류가 있어요','사용이 불편해요','너무 어려워요','너무 쉬워요','이런 기능 어때요','재미있어요'];
+  dialog.innerHTML = `<form>
+    <div class="spread"><h2 id="op-title">어떤 점이 기억에 남았나요?</h2><button type="button" aria-label="닫기" class="op-close">×</button></div>
+    <fieldset><legend>한 가지를 골라 주세요.</legend>
+    <div class="op-grid">${topics.map(t=>`<label><input required type="radio" name="topic" value="${t}"><span>${t}</span></label>`).join('')}</div></fieldset>
+    ${canAccount() ? `<label for="op-text" class="spread">자세한 이야기 (선택)<small>0 / 500</small></label>
+    <textarea id="op-text" rows="4" maxlength="500" placeholder="예) 저울섬에서 힌트 버튼을 찾기 어려웠어요."></textarea>
+    <p>이름, 연락처 등 개인정보는 적지 마세요.</p>` : '<p>보호 모드에서는 선택한 항목만 보낼 수 있어요.</p>'}
+    <p>의견은 운영팀만 확인해요. 게임 기록과 계정 정보는 함께 보내지 않아요. <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+    <div role="alert"></div><button class="btn main" type="submit">의견 보내기</button>
+  </form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector('form'), note = form.querySelector('textarea');
+  const send = form.querySelector('[type=submit]'), close = form.querySelector('.op-close');
+  const error = form.querySelector('[role=alert]');
+  let pending = false, last, id;
+  if (note) note.oninput = () => { form.querySelector('small').textContent = note.value.length + ' / 500'; };
+  close.onclick = () => dialog.close();
+  dialog.oncancel = e => { if (pending) e.preventDefault(); };
+  dialog.onclose = () => dialog.remove();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (pending || !form.reportValidity()) return;
+    const topic = form.elements.topic.value, message = canAccount() && note ? note.value.trim() : '';
+    const payload = JSON.stringify([topic,message]);
+    if (last !== payload) { id = crypto.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const n = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
+      return (c === 'x' ? n : (n & 3) | 8).toString(16);
+    }); last = payload; }
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),12000);
+    pending = true;
+    error.textContent = '';
+    send.textContent = '보내는 중…';
+    for (const el of form.elements) el.disabled = true;
+    const cfg = window.PZ_CONFIG;
+    try {
+      const res = await fetch(cfg.supabaseUrl+'/rest/v1/rpc/pz_send_feedback',{
+        method:'POST', headers:{apikey:cfg.supabaseAnonKey,'Content-Type':'application/json'},
+        credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,
+        body:JSON.stringify({p_id:id,p_topic:topic,p_message:message})
+      });
+      if (!res.ok || await res.json() !== true) throw Error('not confirmed');
+      dialog.innerHTML = '<h2 id="op-title">의견이 도착했어요!</h2><p>퍼즐라고를 더 재미있게 만드는 데 참고할게요.</p><button class="btn main">확인</button>';
+      const done = dialog.querySelector('button');
+      done.onclick = () => dialog.close();
+      done.focus();
+    } catch {
+      for (const el of form.elements) el.disabled = false;
+      send.textContent = '다시 보내기';
+      error.textContent = '접수를 확인하지 못했어요. 연결을 확인하고 잠시 후 다시 보내 주세요.';
+    } finally { pending = false; clearTimeout(timeout); }
+  };
+  dialog.showModal();
+}
+app.addEventListener?.('click', e => {
+  if (e.target.closest('[data-feedback]')) openFeedback();
+});
+
 function renderHome() {
   renderedDay = today();
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
@@ -439,6 +508,7 @@ function renderHome() {
     const mark = S.log[d] ? '완료' : i === wi ? '오늘' : i === 6 ? '?' : '';
     return `<button class="day ${st}" data-play="${i}" aria-label="${x.day}요일 ${x.name}${i === wi ? ', 오늘' : ', 연습하기'}"><i>${mark}</i>${x.day}<small>${x.short}</small></button>`;
   }).join('');
+  const feedback = feedbackButton();
   const dt = parseDay(t);
   const weekDone = weekDays(t);
   const course = wi < 6 && !done ? savedCourse(t, wi, S.mode) : null, solvedN = course ? course.res.length : 0;
@@ -461,6 +531,7 @@ function renderHome() {
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
   <div class="pad" style="margin-top:16px">${islandCard()}</div>
+  ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
   <div class="pad" style="margin-top:16px">${runCard()}</div>
   <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
@@ -1126,6 +1197,7 @@ function endTrip(day, trip) {
     ${next && next.day !== t ? `<button class="btn gold" data-trip="${next.trip}" data-day="${next.day}">${dayName(next.day)} ${TRIP[next.trip].name}도 풀기</button>` : ''}
     ${island ? `<button class="btn ${next && next.day !== t ? 'line' : 'gold'}" id="island">오늘은 ${ISLANDS[weekIdx(t)].name}, 풀러 가기</button>` : ''}
     <div class="grid g2"><button class="btn main" id="tripShare">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
+    ${feedbackButton()}
     ${next && next.day === t && trip === 'am' ? '<p class="note" style="margin:0">퇴근길 5문제도 기다리고 있어요. 이따 만나요.</p>' : ''}</div>`;
   bindNav(); bindTrips();
   if (island) app.querySelector('#island').onclick = () => startPlay(weekIdx(today()));
@@ -1320,6 +1392,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">${real ? '친구도 오늘 같은 문제를 풀어요. 결과를 보내 겨뤄 보세요 (정답은 숨겨져요)' : '친구에게 보낼 결과 (정답은 숨겨져요)'}</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
     <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
+    ${feedbackButton()}
     ${runCard('더 풀고 싶다면')}
     ${real ? saveCard('오늘 기록, 잃어버리지 않게 저장할까요?') : ''}
     <button class="btn line" data-go="rewards">보상함 보기</button>
