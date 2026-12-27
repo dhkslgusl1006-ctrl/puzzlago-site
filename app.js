@@ -428,7 +428,14 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { if (me?.closing) return; if (playing) clearDraft(); clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
+function go(v) {
+  if (me?.closing) return;
+  if (playing) {
+    // 홈에서 재실행하면 자동 진입하지 않고 이어서 풀기를 제안한다.
+    checkpoint(true);
+    playing = null;
+  }
+  clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
@@ -505,6 +512,8 @@ app.addEventListener?.('click', e => {
 function renderHome() {
   renderedDay = today();
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
+  const paused = pausedGame();
+  const resumeToday = paused && paused.r.type === 'island' && paused.r.idx === wi && !paused.r.archiveDay && !paused.r.bonus;
   const monday = addDays(t, -wi);
   const days = ISLANDS.map((x, i) => {
     const d = addDays(monday, i), st = S.log[d] ? 'done' : i === wi ? 'today' : i === 6 ? 'chest' : '';
@@ -531,8 +540,9 @@ function renderHome() {
       <span class="emblem">${emblem(wi)}</span></div>
     <p style="font-size:14px;margin:8px 0 0;opacity:.9">${isl.desc}</p>
     <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
-    <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
+    <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${resumeToday ? '이어서 풀기 · ' + esc(paused.step) : done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
+  ${paused && !resumeToday ? '<div class="pad" style="margin-top:16px"><button class="btn mint" style="width:100%" id="continuePuzzle">이어서 풀기 · '+esc(paused.label)+'</button></div>' : ''}
   <div class="pad" style="margin-top:16px">${islandCard()}</div>
   ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
@@ -563,6 +573,9 @@ function renderHome() {
     }
     startPlay(idx);
   });
+  if (paused && !resumeToday) app.querySelector('#continuePuzzle').onclick = () => {
+    if (!resumePuzzle(r => JSON.stringify(r) === JSON.stringify(paused.r))) go('home');
+  };
   bindNav(); bindTrips(); bindRetry();
 }
 
@@ -579,12 +592,12 @@ function beginDraft(route, progress) {
   if (demo) return;
   playing = { route, progress, state: () => ({}), owner:S.owner || null, day:today() };
 }
-function checkpoint() {
+function checkpoint(paused = false) {
   if (!playing || view !== 'play' || restoring || playing.owner !== (S.owner || null)) return;
   const {day,owner,route,progress,state} = playing;
   if (day !== today()) return;
   try {
-    localStorage.setItem(draftKey, JSON.stringify({day,owner,route,progress:progress(),state:state()}));
+    localStorage.setItem(draftKey, JSON.stringify({day,owner,route,paused:paused === true,progress:progress(),state:state()}));
   } catch { storageFailed(); }
 }
 function trackPuzzle(ctx, read) {
@@ -598,13 +611,35 @@ function trackPuzzle(ctx, read) {
   }
   return d;
 }
-function resumePuzzle() {
-  if (demo || !S.age || duel || view !== 'home' || (S.owner && S.owner !== me?.id)) return false;
+function pausedGame() {
+  if (demo || !S.age || (S.owner && S.owner !== me?.id)) return null;
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (!d?.paused || d.owner !== (S.owner || null) || d.day !== today() || !d.progress || !d.state) return null;
+    const r = d.route;
+    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === S.mode && Number.isInteger(r.idx) && ISLANDS[r.idx]) {
+      if (r.bonus && !isPlus()) return null;
+      if (r.archiveDay && (!archiveOpen(r.archiveDay) || r.idx !== weekIdx(r.archiveDay))) return null;
+      if (r.real && S.log[today()]) return null;
+      const stage = r.idx === 6 ? (d.progress.marks?.length ?? 0) + 1 : (d.progress.rounds?.length ?? 0) + 1;
+      const title = r.bonus ? '특별 섬' : ISLANDS[r.idx].name;
+      const step = r.idx === 6 ? stage + '/5칸' : d.progress.rounds ? stage + '/3문제' : '연습';
+      return {r, step, label:title + ' · ' + step};
+    }
+    if (r.type === 'trip' && COMMUTE && workdays().includes(r.day) && ['am','pm'].includes(r.trip)
+      && S.mode !== 'sprout' && !tripDone(r.day,r.trip)) return {r, label:TRIP[r.trip].name};
+    if (r.type === 'run' && S.run?.seed === r.seed && S.run?.hearts > 0) return {r, label:'이어달리기'};
+  } catch { return null; }
+  return null;
+}
+function resumePuzzle(match = null) {
+  if (demo || !S.age || duel || (!match && view !== 'home') || (S.owner && S.owner !== me?.id)) return false;
   try {
     const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
     if (!d || d.owner !== (S.owner || null)) return false;
     if (d.day !== today() || !d.state || !d.progress) { clearDraft(); return false; }
     const r = d.route;
+    if (match ? !d.paused || !match(r) : d.paused) return false;
     restoring = d;
     if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === S.mode && Number.isInteger(r.idx) && ISLANDS[r.idx]
       && (!r.archiveDay || /^\d{4}-\d\d-\d\d$/.test(r.archiveDay))) {
@@ -637,6 +672,8 @@ window.addEventListener('storage', e => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(); });
 
 function startPlay(idx, archiveDay = null, bonus = false) {
+  if (!restoring && resumePuzzle(r => r.type === 'island' && r.idx === idx && r.mode === S.mode &&
+      r.archiveDay === archiveDay && r.bonus === bonus)) return;
   if (bonus && (!isPlus() || idx !== 6)) return go('home');
   if (archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
   clearInterval(timer);
@@ -1248,6 +1285,7 @@ const saveTrip = (day, trip, res) => {
 const askText = P => P.kind === 'link' ? `${P.q}의 공통점은?` : P.kind === 'order' ? `${P.q} 순서대로 놓아 보세요` : P.kind === 'ox' ? `${P.q}. 참일까, 거짓일까?` : P.q;
 
 function playTrip(day, trip) {
+  if (!restoring && view !== 'play' && resumePuzzle(r => r.type === 'trip' && r.day === day && r.trip === trip)) return;
   const set = tripSet(day, trip), k = tripRes(day, trip).length, T = TRIP[trip];
   if (k >= 5) return endTrip(day, trip);
   clearInterval(timer); view = 'play';
@@ -1382,7 +1420,10 @@ function renderRunIntro() {
     ${d && S.run ? '<p class="note" style="margin:0">도전을 시작하면 하던 이어달리기는 끝나요.</p>' : ''}
     <p class="note" style="margin:0">이어달리기 기록은 이 기기에 남아요. 별과 코인은 오늘의 섬에서 받아요.</p></div>`;
   bindNav();
-  const start = run => { S.run = run; duel = null; save(); playRun(); };
+  const start = run => {
+    if (on && run === on && resumePuzzle(r => r.type === 'run' && r.seed === run.seed)) return;
+    S.run = run; duel = null; save(); playRun();
+  };
   app.querySelector('#runGo').onclick = () => start(on || newRun(mode, d));
   if (on) app.querySelector('#runNew').onclick = () => start(newRun(mode));
 }
