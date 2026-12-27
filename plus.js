@@ -42,11 +42,24 @@ window.PZ_PLUS = (() => {
   };
   const active = () => !!entitlement && (!entitlement.expirationDate || Date.parse(entitlement.expirationDate) > Date.now());
   let onUpdate, listening = false, revision = 0;
+  let expiryTimer;
+  function scheduleExpiry() {
+    if (typeof setTimeout !== 'function') return;
+    if (expiryTimer != null) clearTimeout(expiryTimer);
+    const expires = Date.parse(entitlement?.expirationDate);
+    if (!active() || !Number.isFinite(expires)) return;
+    expiryTimer = setTimeout(() => {
+      if (active()) return scheduleExpiry();
+      if (expires !== Date.parse(entitlement?.expirationDate)) return;
+      onUpdate?.('expired');
+    }, Math.min(2147483647, Math.max(1, expires - Date.now() + 50)));
+  }
   function update(info) {
     if (!info?.entitlements?.active) throw Error('missing entitlement status');
     const before = JSON.stringify(entitlement);
     const next = info.entitlements.active.plus;
     entitlement = testOnly && next?.isSandbox !== true ? null : next;
+    scheduleExpiry();
     if (active()) {
       if (pending) setPending(false);
       offers = [];
@@ -83,8 +96,8 @@ window.PZ_PLUS = (() => {
       const {customerInfo} = await (action === 'buy' ? sdk.purchasePackage({aPackage:pkg}) :
         action === 'restore' ? sdk.restorePurchases() : sdk.getCustomerInfo());
       // 조회 시작 후 도착한 변경 알림을 이전 조회 응답으로 덮지 않는다.
-      if (started===revision || action==='buy' || action==='restore') update(customerInfo);
-      if (!active() && action==='buy') setPending(true);
+      if (started===revision) update(customerInfo);
+      if (started===revision && !active() && action==='buy') setPending(true);
       if (action==='restore' && !active() && !pending) status = 'empty';
       if (!active() && action !== 'buy') {
         offers = [];
@@ -101,7 +114,10 @@ window.PZ_PLUS = (() => {
       const code = String(e?.code);
       if (action === 'buy' && code === '20' && !active()) setPending(true);
       else if (action === 'buy' && (e?.userCancelled || code==='1')) status = 'cancelled';
-      else { error = true; status = 'error'; }
+      else {
+        error = true;
+        status = action === 'buy' ? 'purchaseFailed' : action === 'restore' ? 'restoreFailed' : 'error';
+      }
       throw e;
     } finally { busy = false; }
   }
@@ -117,5 +133,6 @@ window.PZ_PLUS = (() => {
   return {onChange(fn){onUpdate=fn;}, preview, testOnly, enabled:!!sdk, active, request, terms, membership, saleOpen,
     get status(){return status || (pending ? 'pending' : '');},
     get pending(){return pending;},
+    clearNotice(){ if (!busy && !error && !pending) status = ''; },
     clearPending(){ if (!busy && !active()) { setPending(false); status = ''; } }, get offers(){return offers;}, get busy(){return busy;}, get error(){return error;}};
 })();

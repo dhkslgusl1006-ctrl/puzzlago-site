@@ -444,6 +444,11 @@ function renderHome() {
   const course = wi < 6 && !done ? savedCourse(t, wi, S.mode) : null, solvedN = course ? course.res.length : 0;
   app.innerHTML = `
   <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply"><div class="row">${statusPills()}${Cloud.enabled ? `<button class="iconbtn" data-go="account" aria-label="${me ? '내 계정' : '기록 저장하기'}" style="${me ? 'background:var(--mint)' : ''}">${ICON.user}</button>` : ''}</div></div>
+  ${Billing.testOnly ? !Billing.enabled
+    ? '<p role="status">테스트 결제 모듈을 불러오지 못했어요. 앱을 다시 열어 주세요.</p>'
+    : S.age?.band !== 'adult'
+      ? '<section class="card"><p>현재 보호 모드로 이용 중이에요. 입력을 건너뛰었거나 잘못 선택했다면 다시 확인해 주세요.</p><button class="btn line" id="testAge">태어난 해 다시 고르기</button></section>'
+      : plusBanner('플러스 구독 테스트', 'RevenueCat 테스트 · 실제 청구 없음') : ''}
   <div class="pad">${syncNote()}<div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
   <div class="pad" style="margin-top:16px">${streakCard()}<section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
@@ -463,9 +468,12 @@ function renderHome() {
     <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
     ${saveCard() ? `<div style="margin-top:16px">${saveCard()}</div>` : ''}
-    <div style="margin-top:16px">${isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
+    <div style="margin-top:16px">${Billing.testOnly ? '' : isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
     <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p>${helpLinks()}</div>
   ${tabsNav('home')}`;
+  if (Billing.testOnly && !plusOk() && Billing.enabled) {
+    app.querySelector('#testAge').onclick = () => { renderAgeGate(); window.scrollTo(0,0); };
+  }
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     S.mode = b.dataset.mode;
     if (S.account) S.modeDirty = true;
@@ -1615,9 +1623,12 @@ function replayResult(idx, day, res) {
 }
 
 let testStoreConsent = false;
-Billing.onChange(() => {
+Billing.onChange(reason => {
   if (!plusOk() || !['plus','home','island','archive'].includes(view)) return;
-  if (view==='plus' && !Billing.active()) billingAction('load');
+  if (reason === 'expired') {
+    refresh();
+    if (!document.hidden) billingAction('refresh');
+  } else if (view==='plus' && !Billing.active()) billingAction('load');
   else refresh();
 });
 async function billingAction(action, pkg) {
@@ -1655,8 +1666,10 @@ function renderPlus(selected = null) {
   const notice = {
     pending:'결제 승인을 기다리고 있어요. 추가 구매 없이 승인 후 다시 확인해 주세요.',
     cancelled:'구매를 취소했어요. 무료로 계속 이용할 수 있어요.',
-    empty:'복원할 플러스 이용권을 찾지 못했어요. 구매한 스토어 계정을 확인해 주세요.',
-    error:'스토어에 연결하지 못했어요. 결제 내역을 확인한 뒤 다시 확인해 주세요.'
+    empty:Billing.testOnly ? '현재 테스트 사용자에게 복원할 이용권이 없어요. 테스트 스토어는 새 설치로 구매를 이전하지 않아요.' : '복원할 플러스 이용권을 찾지 못했어요. 구매한 스토어 계정을 확인해 주세요.',
+    purchaseFailed:Billing.testOnly ? '모의 구매에 실패했어요. 실제 청구는 없어요. 다시 확인을 눌러 주세요.' : '구매를 완료하지 못했어요. 중복 결제를 피하려면 구매 내역을 확인한 뒤 다시 확인을 눌러 주세요.',
+    restoreFailed:'구매 복원에 실패했어요. 스토어 계정과 연결 상태를 확인한 뒤 다시 시도해 주세요.',
+    error:'스토어 정보를 불러오지 못했어요. 연결 상태를 확인한 뒤 다시 확인을 눌러 주세요.'
   }[Billing.status];
   const canBuy = !active && !busy && !Billing.error && !Billing.pending && Billing.saleOpen && offers.length>0;
   const confirm = canBuy && offers.includes(selected);
@@ -1726,7 +1739,7 @@ function renderPlus(selected = null) {
     if (clear) clear.onclick = () => { Billing.clearPending(); billingAction('refresh'); };
     app.querySelector('#restore').onclick = () => billingAction('restore');
     app.querySelector('#reload').onclick = () => billingAction('refresh');
-    app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>renderPlus(offers[+b.dataset.buy]));
+    app.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{ Billing.clearNotice(); renderPlus(offers[+b.dataset.buy]); });
   }
 }
 
@@ -1756,9 +1769,10 @@ function renderAgeGate() {
       ${duel ? '' : `<fieldset class="welcome-level"><legend>난이도 선택</legend>
         <div class="grid g3">${MODES.map(m => `<button class="mode" data-level="${m.id}" aria-pressed="${mode===m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
       </fieldset>`}
-      <button class="btn gold" id="quickStart">${duel ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
+      ${Billing.testOnly && !duel ? '<h2>구독 확인 · 실제 청구 없음</h2>' : ''}
+      <button class="btn gold" id="quickStart">${Billing.testOnly && !duel ? '확인하고 계속' : duel ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
       <div class="welcome-options"><p class="welcome-info" id="ageInfo">출생연도를 입력하지 않으면 보호 모드로 시작해요.<br>로그인과 결제 없이 이 기기에만 기록해요.</p>
-      <details class="welcome-age"><summary>출생연도 입력 (선택)</summary>${ageField}</details></div>
+      <details class="welcome-age" ${Billing.testOnly ? 'open' : ''}><summary>출생연도 입력 (선택)</summary>${ageField}</details></div>
       ${helpLinks()}
     </div>`;
     app.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
@@ -1787,6 +1801,7 @@ function renderAgeGate() {
     if (first) S.mode = mode;
     save();
     if (duel) go('run');
+    else if (Billing.testOnly) go(plusOk() ? 'plus' : 'home');
     else if (!first) go('account');
     else if (S.log[today()]) go('home');
     else { startPlay(weekIdx(today())); window.scrollTo(0,0); }
@@ -1848,7 +1863,7 @@ function resume() {
   if (document.hidden) return;
   checkDay();
   resumeSync(true);
-  if (Billing.enabled) billingAction('load');
+  if (Billing.enabled) billingAction(Billing.active() ? 'refresh' : 'load');
 }
 document.addEventListener('visibilitychange', resume);
 window.addEventListener('pageshow', resume);
