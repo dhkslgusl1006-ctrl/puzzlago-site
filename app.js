@@ -193,6 +193,7 @@ function leaveAccount(erase = false) {
       else keepJournal(id);
     }
   } catch { storageFailed(); if (!erase) return false; cleaned = false; }
+  clearDraft();
   clearTimeout(me?.retry);
   me = null;
   // 이용권은 스토어 기준이다. 계정이 바뀌어도 이 기기의 당일 추가 힌트 사용량은 유지한다.
@@ -348,6 +349,7 @@ async function connect(u) {
   owner.connecting = true;
   try {
     if (!S.owner) {
+      if (playing) playing.owner = u.id;
       S.owner = u.id;
       if (!S.account) S.importGuest = guestPayload();
       S.account = true;
@@ -373,6 +375,7 @@ async function connect(u) {
     }
     if (me !== owner) return;
     owner.ready = true;
+    if (view === 'home' && !playing) resumePuzzle();
     owner.failed = false;
     if (st.import === 'imported') toast('이 기기 기록을 계정에 옮겼어요');
     else if (st.import === 'kept_account') toast('계정에 저장된 기록을 불러왔어요');
@@ -425,7 +428,7 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
 const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-function go(v) { if (me?.closing) return; clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
+function go(v) { if (me?.closing) return; if (playing) clearDraft(); clearInterval(timer); if (v !== 'run') duel = null; if (!S.age) return renderAgeGate(); if (v === 'plus' && !plusOk()) v = 'home'; view = v; if (v === 'account' && !Cloud.enabled) v = 'home'; view = v; ({ home: renderHome, island: renderIsland, archive: renderArchive, rewards: renderRewards, ranking: renderRanking, run: renderRunIntro, plus: renderPlus, account: renderAccount })[v](); window.scrollTo(0, 0); }
 
 /* 홈 */
 const helpLinks = () => '<p class="note"><a href="privacy.html">개인정보처리방침</a> · <a href="support.html">고객지원</a> · <a href="delete-account.html">계정 삭제 안내</a> · <a href="credits.html">출처와 라이선스</a></p>';
@@ -564,6 +567,75 @@ function renderHome() {
 }
 
 /* 퍼즐 화면 공통 */
+/* 진행 중인 한 판은 이 기기에만 보관한다. 화면 HTML이나 클릭을 재생하지 않는다. */
+const draftKey = 'puzzlago.play.v1';
+let playing = null, restoring = null;
+const countOf = n => Number.isSafeInteger(n) && n > 0 ? Math.min(n, 100000) : 0;
+function clearDraft() {
+  playing = null;
+  if (!demo) try { localStorage.removeItem(draftKey); } catch { storageFailed(); }
+}
+function beginDraft(route, progress) {
+  if (demo) return;
+  playing = { route, progress, state: () => ({}), owner:S.owner || null, day:today() };
+}
+function checkpoint() {
+  if (!playing || view !== 'play' || restoring || playing.owner !== (S.owner || null)) return;
+  const {day,owner,route,progress,state} = playing;
+  if (day !== today()) return;
+  try {
+    localStorage.setItem(draftKey, JSON.stringify({day,owner,route,progress:progress(),state:state()}));
+  } catch { storageFailed(); }
+}
+function trackPuzzle(ctx, read) {
+  if (!playing) return {};
+  const message = ctx.el.querySelector('.msg');
+  playing.state = () => ({...read(), message:message?.textContent, tone:message?.className});
+  const d = restoring?.state || {};
+  if (message && typeof d.message === 'string') {
+    message.textContent = d.message;
+    if (/^msg (info|good|bad)$/.test(d.tone)) message.className = d.tone;
+  }
+  return d;
+}
+function resumePuzzle() {
+  if (demo || !S.age || duel || view !== 'home' || (S.owner && S.owner !== me?.id)) return false;
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (!d || d.owner !== (S.owner || null)) return false;
+    if (d.day !== today() || !d.state || !d.progress) { clearDraft(); return false; }
+    const r = d.route;
+    restoring = d;
+    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === S.mode && Number.isInteger(r.idx) && ISLANDS[r.idx]
+      && (!r.archiveDay || /^\d{4}-\d\d-\d\d$/.test(r.archiveDay))) {
+      startPlay(r.idx, r.archiveDay, r.bonus);
+    } else if (r.type === 'trip' && COMMUTE && workdays().includes(r.day) && ['am','pm'].includes(r.trip)
+      && S.mode !== 'sprout' && !tripDone(r.day,r.trip)) {
+      playTrip(r.day,r.trip);
+    } else if (r.type === 'run' && S.run && S.run.seed === r.seed && S.run.hearts > 0) {
+      playRun();
+    }
+    if (view === 'play' && playing) {
+      window.scrollTo(0,0);
+      return true;
+    }
+    clearDraft();
+  } catch {
+    clearInterval(timer);
+    clearDraft();
+    view = 'home';
+  } finally { restoring = null; }
+  return false;
+}
+// 게임이 입력을 처리한 직후에 저장한다. 한글 조합 중인 입력과 폼 제출도 포함한다.
+for (const event of ['click','input','submit']) document.addEventListener(event, checkpoint);
+window.addEventListener('pagehide', checkpoint);
+// 다른 탭이 진행하거나 로그아웃한 뒤 이전 화면이 종료되면서 덮어쓰지 않는다.
+window.addEventListener('storage', e => {
+  if (e.key === draftKey || e.key === null) playing = null;
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(); });
+
 function startPlay(idx, archiveDay = null, bonus = false) {
   if (bonus && (!isPlus() || idx !== 6)) return go('home');
   if (archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
@@ -573,7 +645,12 @@ function startPlay(idx, archiveDay = null, bonus = false) {
   const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
   const threeRounds = (real || archiveDay) && isl.id !== 'treasure', saved = real && threeRounds ? savedCourse(t, idx, mode) : null;
   const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
-  let left = saved && limit ? saved.left : limit;
+  const route = {type:'island', idx, archiveDay, bonus, mode, seed, real, level};
+  if (restoring && Object.keys(route).some(k => restoring.route[k] !== route[k])) return go('home');
+  const progress = restoring?.progress;
+  let left = progress ? Math.min(limit, countOf(progress.left)) : saved && limit ? saved.left : limit;
+  const stageProgress = {};
+  beginDraft(route, () => ({...stageProgress, left}));
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="${bonus?'플러스로':archiveDay?'보관함으로':'홈으로'}">${ICON.back}</button>
     <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${bonus?'특별 섬':isl.day+'요일'} · ${MODES.find(m => m.id === mode).name} 모드 · ${bonus ? '보너스' : archiveDay ? archiveDay.slice(5)+' 다시 풀기' : real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
@@ -584,11 +661,11 @@ function startPlay(idx, archiveDay = null, bonus = false) {
   hintLbl();
   if (limit) {
     const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
-    draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (!left) clearInterval(timer); }, 1000);
+    draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (left % 5 === 0) checkpoint(); if (!left) clearInterval(timer); }, 1000);
   }
   app.querySelector('#back').onclick = () => go(bonus ? 'plus' : archiveDay ? 'archive' : 'home');
   const ctx = {
-    mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, archiveDay, bonus, week: real || archiveDay ? window.PZ_GEN.weekNo(dayNum(t)) : null,
+    stageProgress, mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, archiveDay, bonus, week: real || archiveDay ? window.PZ_GEN.weekNo(dayNum(t)) : null,
     el: app.querySelector('#stage'),
     useHint() {
       if (mode === 'sprout') return true;
@@ -602,7 +679,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     },
     timeBonus: () => limit ? Math.min(left, 60) : 0,
     timeLeft: () => left,
-    done(res) { clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t, mode); }
+    done(res) { clearDraft(); clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t, mode); }
   };
   let hintFn = null;
   // 힌트 함수는 새로 보여 줄 것이 있는지 먼저 보고, 있을 때만 ctx.useHint() 로 값을 받아요
@@ -624,7 +701,8 @@ function scoreOf(ctx, wrong, hints) {
 const starsOf = (score, mode) => score >= (mode === 'sprout' ? 90 : 130) ? 3 : score >= (mode === 'sprout' ? 50 : 90) ? 2 : score > 0 ? 1 : 0;
 
 /* 숫자 자판 (암호, 저울에서 같이 씀) */
-function keypad(ctx, len, check, label) {
+function keypad(ctx, answer, check, label, stats) {
+  const len = answer.length;
   let code = '';
   const box = document.createElement('div');
   box.innerHTML = `<div class="row" id="slots" style="justify-content:center"></div><div class="msg info" id="kmsg" aria-live="polite"></div>
@@ -643,6 +721,11 @@ function keypad(ctx, len, check, label) {
     if (r === true) { draw(true); say('정답이에요!', 'good'); box.querySelectorAll('button').forEach(b => b.disabled = true); }
     else { say(r || '틀렸어요. 다시 생각해 볼까요?', 'bad'); code = ''; draw(); }
   };
+  const d = trackPuzzle(ctx, () => ({code,...stats()}));
+  if (typeof d.code === 'string' && /^\d*$/.test(d.code) && d.code.length <= len) {
+    code = d.code; draw();
+    if (d.solved && !ctx.isRun && code.length === len && code === answer) box.querySelector('#kok').onclick();
+  }
   return { say };
 }
 
@@ -781,6 +864,14 @@ MOD.hive = ctx => {
     const tb = ctx.timeBonus(); if (tb) lines.push(['시간 보너스', tb]);
     ctx.done({ score: Math.max(0, lines.reduce((n, l) => n + l[1], 0)), lines, share: `단어 ${found.length}개`, golden: found.filter(w => P.golden.includes(w)).length });
   };
+  const d = trackPuzzle(ctx, () => ({outer,cur,found,hints,lastHint,hinted:[...hinted]}));
+  if (Array.isArray(d.outer) && d.outer.every(x => typeof x === 'string' && x.length === 1) &&
+      [...d.outer].sort().join('') === [...outer].sort().join('')) outer = d.outer;
+  if (typeof d.cur === 'string' && d.cur.length <= 12 && [...d.cur].every(l => set.has(l))) cur = d.cur;
+  if (Array.isArray(d.found)) found = [...new Set(d.found.filter(w => words.includes(w)))];
+  if (Array.isArray(d.hinted)) d.hinted.forEach(w => { if (words.includes(w)) hinted.add(w); });
+  hints = countOf(d.hints);
+  if (hinted.has(d.lastHint)) lastHint = d.lastHint;
   drawCur(); draw();
 };
 
@@ -836,7 +927,11 @@ MOD.jamo = (ctx, mini) => {
     if (k < 0 || !ctx.useHint()) return;
     seq = keep.concat(k); hints++; say('다음 블록을 넣어 줬어요', 'info'); draw();
   });
+  const d = trackPuzzle(ctx, () => ({seq,wrong,hints,solved}));
+  wrong = countOf(d.wrong); hints = countOf(d.hints);
+  if (Array.isArray(d.seq)) seq = [...new Set(d.seq.filter(i => Number.isInteger(i) && tiles[i]))];
   draw();
+  if (d.solved && !ctx.isRun && compose(seq.map(i => tiles[i].j)) === P.w) $('#ok').onclick();
 };
 
 /* 수: 도형 암호섬 */
@@ -873,11 +968,11 @@ const ruleCipher = (ctx, mini) => {
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div class="jua" style="font-size:20px">${view[0]}</div><div style="font-size:13px">${view[1]}</div></section>${view[2]}`;
   ctx.el.appendChild(host);
-  let wrong = 0, hints = 0, solved = false;
-  const kp = keypad(ctx, ans.length, c => {
+  let wrong = countOf(restoring?.state.wrong), hints = countOf(restoring?.state.hints), solved = false;
+  const kp = keypad(ctx, ans, c => {
     if (c === ans) { solved = true; host.querySelector('.q').textContent = ans; appendRule(host, '숨은 규칙', P.rule); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: '규칙 추리' })); return true; }
     wrong++; ctx.onWrong?.(); return '아니에요. 그 규칙이 모든 예에 맞는지 확인해 보세요';
-  }, '자물쇠 열기');
+  }, '자물쇠 열기', () => ({wrong,hints,solved}));
   // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
   ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
 };
@@ -896,11 +991,12 @@ MOD.cipher = (ctx, mini) => {
       <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="${SHAPES[r.k].n}"><polygon points="${poly(r.k)}" fill="${SHAPES[r.k].fill}" stroke="#12363D" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Jua" font-size="22" fill="#12363D" class="q">?</text></svg>
       <span aria-hidden="true">→</span><span class="jua" style="font-size:34px;margin-left:auto">${r.v}</span></div>`).join('')}</section>`;
   ctx.el.appendChild(host);
-  let wrong = 0, hints = 0, solved = false;
-  const kp = keypad(ctx, n, c => {
+  let wrong = countOf(restoring?.state.wrong), hints = countOf(restoring?.state.hints), solved = false;
+  const kp = keypad(ctx, code, c => {
     if (c === code) { solved = true; host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
     wrong++; ctx.onWrong?.(); return '틀렸어요. 꼭짓점 수를 다시 세어 볼까요?';
-  }, '자물쇠 열기');
+  }, '자물쇠 열기', () => ({wrong,hints,solved}));
+  if (!solved) host.querySelectorAll('.q').forEach((q,i) => { if (i < hints) q.textContent = code[i]; });
   ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { if (!ctx.useHint()) return; qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } else if (!solved) kp.say('숫자를 모두 보여 줬어요. 위에서부터 넣어 봐요', 'info'); });
 };
 
@@ -931,12 +1027,12 @@ MOD.scale = (ctx, mini) => {
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">${P.eqs.length > 1 ? '저울이 모두 평평해요. 같은 과일은 무게가 같아요' : '저울이 평평해요'}</div><div class="jua" style="font-size:20px">${one}는 몇 kg일까요?</div></section>
     ${P.eqs.map(([l, r]) => `<div class="eq">${side(l)}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${side(r)}</div>`).join('')}`;
   ctx.el.appendChild(host);
-  let wrong = 0, hints = 0, solved = false;
-  const kp = keypad(ctx, String(ans).length, c => {
+  let wrong = countOf(restoring?.state.wrong), hints = countOf(restoring?.state.hints), solved = false;
+  const kp = keypad(ctx, String(ans), c => {
     if (+c === ans) { solved = true; if (P.rule) appendRule(host, '과일의 무게', P.rule); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `${one} = ?kg` })); return true; }
     wrong++; ctx.onWrong?.(); return '저울이 기울었어요. 식을 다시 볼까요?';
-  }, '무게 확인');
-  kp.say(`${String(ans).length}자리 숫자예요`, 'info');
+  }, '무게 확인', () => ({wrong,hints,solved}));
+  if (restoring?.state.message == null) kp.say(`${String(ans).length}자리 숫자예요`, 'info');
   // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
   ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
 };
@@ -979,6 +1075,11 @@ MOD.chosung = (ctx, mini) => {
   };
   // 첫 글자 힌트는 한 번만 값을 받고, 다시 누르면 그냥 다시 보여 줘요
   let firstShown = false, solved = false;
+  const d = trackPuzzle(ctx, () => ({text:$('#ans').value.slice(0,128),shown,wrong,hints,firstShown,solved}));
+  shown = Math.min(P.cl.length, Math.max(shown,countOf(d.shown)));
+  wrong = countOf(d.wrong); hints = countOf(d.hints); firstShown = !!d.firstShown;
+  if (typeof d.text === 'string') $('#ans').value = d.text.slice(0,128);
+  if (d.solved && !ctx.isRun && $('#ans').value.replace(/\s/g,'') === P.a) $('#f').requestSubmit();
   ctx.setHint(() => { if (solved || (!firstShown && !ctx.useHint())) return; if (!firstShown) { firstShown = true; hints++; } say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); });
   draw();
 };
@@ -1014,13 +1115,20 @@ MOD.emoji = (ctx, mini) => {
       else { wrong++; ctx.onWrong?.(); off.add(o); draw(); say('아쉬워요. 다시 골라 봐요', 'bad'); }
     });
   };
+  const d = trackPuzzle(ctx, () => ({off:[...off],wrong,hints,solved,choice:solved ? P.a : null}));
+  wrong = countOf(d.wrong); hints = countOf(d.hints);
+  if (Array.isArray(d.off)) off = new Set(d.off.filter(o => opts.includes(o) && o !== P.a));
   ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (solved) return; if (!w) return say('이제 하나만 남았어요', 'info'); if (ctx.useHint()) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } });
   draw();
+  if (d.solved && !ctx.isRun && d.choice === P.a) $('#opts').querySelectorAll('[data-i]')[opts.indexOf(P.a)].onclick();
 };
 
 /* 월~토: 그날의 섬 3문제 이어 풀기 */
 function dailyThree(ctx, idx, day, saved) {
   const res = saved ? saved.res.slice() : [];
+  if (ctx.archiveDay && restoring) res.push(...restoring.progress.rounds);
+  if (restoring && (res.length >= ROUNDS.length || res.length !== restoring.progress.rounds.length)) throw Error('round changed');
+  ctx.stageProgress.rounds = res;
   const run = () => {
     const k = res.length;
     ctx.setHint(null);
@@ -1053,13 +1161,17 @@ function dailyThree(ctx, idx, day, saved) {
 function treasure(ctx) {
   const steps = ['jamo', 'cipher', 'scale', 'chosung', 'emoji'];
   const names = ['자모', '암호', '저울', '초성', '이모지'];
-  let i = 0, total = 0;
-  const marks = [];
+  const marks = restoring?.progress.marks || [];
+  if (!Array.isArray(marks) || marks.length >= steps.length || !marks.every(m => typeof m === 'boolean')) throw Error('invalid treasure progress');
+  let i = marks.length, total = Math.min(countOf(restoring?.progress.total), i * 130);
+  Object.assign(ctx.stageProgress, {marks, total});
+  // 보너스 섬의 난이도 난수도 이전 칸 수만큼 진행한다.
+  if (ctx.bonus) for (let k = 0; k < i; k++) ctx.rng();
   const stage = ctx.el;
   const run = () => {
     stage.innerHTML = `<section class="card"><div class="row" style="justify-content:space-between;font-size:13px"><b>보물 지도 ${i + 1} / 5칸</b><span style="color:var(--muted)">${names[i]} 칸</span></div>
       <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px">${names.map((n, k) => `<div style="height:10px;border-radius:999px;background:${k < i ? 'var(--mint)' : k === i ? 'var(--orange2)' : 'var(--sand)'}"></div>`).join('')}</div></section>`;
-    const lv = ctx.bonus ? Math.floor(ctx.rng()*12) : levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, isle: steps[i], level: lv, slot: TREASURE_SLOT, t: ctx.week != null ? spanT(DAILY_T[TREASURE_SLOT], ctx.mode) : tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
+    const lv = ctx.bonus ? Math.floor(ctx.rng()*12) : levelOf(ISLANDS.findIndex(x => x.id === steps[i])), sub = { ...ctx, mini: true, isle: steps[i], level: lv, slot: TREASURE_SLOT, t: ctx.week != null ? spanT(DAILY_T[TREASURE_SLOT], ctx.mode) : tOf(lv, ctx.mode), el: stage, rng: rngOf(ctx.seed * 13 + i), timeBonus: () => 0, done(res) { total += res.score; ctx.stageProgress.total = total; marks.push(res.score >= 130); i++; if (i < steps.length) run(); else fin(); } };
     MOD[steps[i]](sub, true);
   };
   const fin = () => {
@@ -1140,7 +1252,9 @@ function playTrip(day, trip) {
   if (k >= 5) return endTrip(day, trip);
   clearInterval(timer); view = 'play';
   const P = set[k], order = P.kind === 'order', ox = P.kind === 'ox';
-  let solved = false, seq = [];
+  const prior = restoring?.progress;
+  let solved = false, seq = order && prior?.k === k ? [...new Set(prior.seq.filter(o => P.opts.includes(o)))] : [];
+  beginDraft({type:'trip', day, trip}, () => ({k, seq}));
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="홈으로">${ICON.back}</button>
     <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${dayName(day)} · ${k + 1} / 5</div><div class="jua" style="font-size:20px">${T.icon} ${T.name}</div></div><span style="width:44px"></span></div>
@@ -1154,6 +1268,7 @@ function playTrip(day, trip) {
   const settle = (ok, picked) => {
     solved = true;
     saveTrip(day, trip, tripRes(day, trip).concat(ok ? 1 : 0));
+    if (tripDone(day, trip)) clearDraft();
     draw(picked);
     const answer = order ? P.o.join(' → ') : ox ? (P.a === 'O' ? '참' : '거짓') : P.o[0];
     $('#after').innerHTML = `<section class="card" style="background:${ok ? 'var(--mintbg)' : '#FFF3DE'}"><b class="jua" style="font-size:20px;font-weight:400;color:${ok ? 'var(--good)' : 'var(--bad)'}">${ok ? '맞혔어요!' : '아쉬워요'}</b>
@@ -1278,7 +1393,9 @@ function playRun() {
   const run = S.run, rng = rngOf(run.seed * 1009 + run.n);
   const choices = RUN.isles.filter(x => x !== run.last), id = choices[Math.floor(rng() * choices.length)], isl = ISLANDS.find(x => x.id === id);
   const limit = RUN_LIMIT[run.mode](run.n);
-  let left = limit, over = false;
+  let left = restoring?.progress.n === run.n ? Math.min(limit, countOf(restoring.progress.left)) : limit, over = false;
+  beginDraft({type:'run', seed:run.seed}, () => ({n:run.n, left}));
+  if (restoring && restoring.progress.n !== run.n) restoring.state = {};
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="그만두고 홈으로">${ICON.back}</button>
     <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">이어달리기 · ${modeName(run.mode)} 모드</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
@@ -1294,7 +1411,14 @@ function playRun() {
     $('#clock').style.color = limit && left <= 10 ? 'var(--bad)' : '';
   };
   // 이 문제를 지나가요(맞혔거나 시간이 끝났을 때). 다음 문제는 항상 같은 순서로 나와요
-  const pass = () => { run.n++; run.last = id; run.seen.push(ctx.made); save(); };
+  const pass = () => {
+    run.n++; run.last = id; run.seen.push(ctx.made); save();
+    if (playing) {
+      playing.state = () => ({});
+      left = RUN_LIMIT[run.mode](run.n);
+      checkpoint();
+    }
+  };
   const lose = () => { run.hearts--; save(); if (run.hearts <= 0) { over = true; clearInterval(timer); endRun(ctx.answer); return true; } draw(); return false; };
   let hintFn = null;
   const ctx = {
@@ -1311,7 +1435,7 @@ function playRun() {
   draw();
   if (limit) timer = setInterval(() => {
     if (document.hidden || over) return;
-    left--; draw();
+    left--; draw(); if (left > 0) checkpoint();
     if (left > 0) return;
     const ans = ctx.answer;
     if (lose()) return;
@@ -1321,6 +1445,7 @@ function playRun() {
 }
 
 function endRun(answer) {
+  clearDraft();
   view = 'result';
   const run = S.run, old = runBest(run.mode), record = run.ok > old;
   if (record) S.runBest = { ...S.runBest, [run.mode]: run.ok };
@@ -1945,7 +2070,7 @@ window.addEventListener('focus', resume);
 window.Capacitor?.Plugins?.App?.addListener('resume', resume);
 checkDay();
 billingAction('load');
-if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else renderHome();
+if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else if (!resumePuzzle()) renderHome();
 // 쓸 곳이 없던 캐릭터 모자는 상점에서 뺐어요. 이미 산 손님에게는 코인을 돌려줘요(계정 기록은 서버 0002 파일이 돌려줘요)
 if (S.hat && !S.account) { S.hat = false; S.coins += 120; save(); refresh(); toast('캐릭터 모자가 없어져서 코인 120개를 돌려드렸어요'); }
 // 안드로이드 앱: 뒤로 버튼(또는 뒤로 가기 몸짓)
