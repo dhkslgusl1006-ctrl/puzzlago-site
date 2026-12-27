@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>퍼즐라고</title>
+<meta name="theme-color" content="#0f5f6b">
+<meta property="og:title" content="퍼즐라고 · 홈 화면에 추가하기">
+<meta property="og:description" content="오늘은 어느 섬으로? 매일 새로운 퍼즐을 풀고 나만의 섬을 키워요.">
+<meta property="og:image" content="https://puzzlago.com/og-image.png">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(#e9dfc8 1px,transparent 1px) 0 0/18px 18px,#faf4e6;color:#103b40;font:16px/1.55 system-ui,sans-serif;word-break:keep-all}
+main{margin:auto;padding:clamp(24px,6vh,60px) 20px 36px;max-width:470px;text-align:center}
+img{border-radius:21px;box-shadow:0 4px #123b40}
+h1{font-size:28px;letter-spacing:-1px;margin:14px 0 4px}
+p{margin:0 0 20px}
+section{background:#fffdf7;border:2px solid;border-radius:22px;padding:18px;text-align:left;box-shadow:4px 5px #103b40}
+nav{display:flex;gap:8px}
+a,button{display:block;text-align:center;background:#fff9ee;color:inherit;text-decoration:none;border:2px solid #103b40;border-radius:13px;padding:12px 4px;font:inherit;font-weight:700;cursor:pointer;flex:1}
+[aria-current=true],button{background:#ffbd58}
+ol{padding-left:23px;margin:14px 0}
+li{padding:5px 0 5px 4px}
+li::marker{font-weight:bold;color:#0f6770}
+small{display:block;font-size:14px;color:#536568}
+button{width:100%;margin:14px 0}
+[hidden]{display:none}
+.play{margin:22px 0 12px;background:#0f5f6b;color:white;box-shadow:2px 3px #103b40}
+</style>
+</head>
+<body>
+<main>
+<img src="icon.png" width="76" height="76" alt="퍼즐라고">
+<h1>퍼즐라고를 홈 화면에</h1>
+<p>매일 아이콘을 눌러 새로운 퍼즐을 만나요.</p>
+<section>
+<nav aria-label="기기 선택"><a id="ios" href="?ios">아이폰</a><a id="android" href="?android">안드로이드</a></nav>
+<ol id="appleSteps">
+<li>이 페이지를 <b>Safari</b>에서 열어요.</li>
+<li><b>공유</b>를 누르고 <b>홈 화면에 추가</b>를 선택해요.</li>
+<li><b>웹 앱으로 열기</b>가 보이면 켜고 <b>추가</b>를 눌러요.</li>
+</ol>
+<ol id="googleSteps" hidden>
+<li>이 페이지를 <b>Chrome</b>에서 열어요.</li>
+<li>오른쪽 위 <b>⋮</b> 메뉴에서 <b>홈 화면에 추가</b>를 눌러요.</li>
+<li><b>설치</b> 또는 <b>바로가기 만들기</b>를 선택해요.</li>
+</ol>
+<button hidden id="install">퍼즐라고 웹 앱 설치</button>
+<small>카카오톡에서 열었다면 메뉴에서 외부 브라우저로 열어 주세요.</small>
+</section>
+<a class="play" href="./">지금 바로 퍼즐 풀기 →</a>
+<small>무료 웹 앱 · 인터넷 연결이 필요해요.<br>스토어용 앱은 출시 준비 중이에요.</small>
+</main>
+<script>
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) location.replace('./');
+const query = new URLSearchParams(location.search);
+const android = query.has('android') || (!query.has('ios') && /Android/i.test(navigator.userAgent));
+const el = id => document.getElementById(id);
+el(android ? 'android' : 'ios').setAttribute('aria-current', 'true');
+el('appleSteps').hidden = android;
+el('googleSteps').hidden = !android;
+const installButton = el('install');
+window.addEventListener('beforeinstallprompt', event => {
+  if (!android || !/Android/i.test(navigator.userAgent)) return;
+  event.preventDefault();
+  installButton.hidden = false;
+  installButton.onclick = async () => {
+    installButton.hidden = true;
+    await event.prompt();
+  };
+});
+window.addEventListener('appinstalled', () => location.replace('./'));
+</script>
+</body>
+</html>
