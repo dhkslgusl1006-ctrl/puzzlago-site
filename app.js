@@ -866,7 +866,7 @@ MOD.hive = ctx => {
     $('#end').disabled = ctx.goal ? !passed() : !found.length;
     if (ctx.goal) {
       $('#end').textContent = !passed() ? `${ctx.goal - found.length}개 더 찾아요` : ctx.nextLabel;
-      $('#skip').style.display = found.length && !passed() ? '' : 'none';
+      $('#skip').hidden = !found.length || passed();
     }
   };
   const drawCur = () => { $('#cur').textContent = cur || ' '; };
@@ -998,7 +998,7 @@ const ruleCipher = (ctx, mini) => {
   ctx.answer = `${ans} (${P.rule})`;
   const eq = (v, res) => `<div class="eq" style="min-height:52px"><span>${v[0]} ◎ ${v[1]}</span><span>=</span><span ${res === '?' ? 'class="q" style="color:var(--gold)"' : ''}>${res}</span></div>`;
   const view = {
-    figure: () => ['가운데 수는 어떻게 만들어질까요?', '꼭짓점의 세 수에 모두 같은 규칙이 숨어 있어요', `<section class="card grid g2" style="padding:12px;justify-items:center">${P.rows.map((v, i) => triangle(v, i < P.vals.length ? P.vals[i] : '?')).join('')}</section>`],
+    figure: () => ['가운데 수는 어떻게 만들어질까요?', '꼭짓점의 세 수에 모두 같은 규칙이 숨어 있어요', `<section class="card grid g2 cipher-figures" style="padding:12px;justify-items:center">${P.rows.map((v, i) => triangle(v, i < P.vals.length ? P.vals[i] : '?')).join('')}</section>`],
     operation: () => ['◎ 는 어떤 계산일까요?', '네 식에 모두 맞는 약속을 찾아요', `<div class="grid g2">${P.vals.map((x, i) => eq(P.rows[i], x)).join('')}</div>${eq(P.rows[P.rows.length - 1], '?')}`],
     sequence: () => ['다음에 올 수는 무엇일까요?', '수가 늘어선 규칙을 찾아요', `<section class="card" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${P.shown.concat('?').map(x => `<span class="slot ${x === '?' ? 'on q' : 'fill'}" style="width:auto;min-width:52px;height:52px;padding:0 10px;font-size:24px">${x}</span>`).join('')}</section>`]
   }[P.kind]();

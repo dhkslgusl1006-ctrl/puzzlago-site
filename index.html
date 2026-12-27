@@ -160,16 +160,45 @@ body:has(#opinion[open]){overflow:hidden}
 #opinion [role=alert]{color:var(--bad);font-size:14px}
 #opinion a{color:var(--teal2)}
 #opinion .spread{display:flex;justify-content:space-between;align-items:center;gap:6px}
+/* 세로 화면에서는 입력판의 터치 영역을 유지하고 도형 높이를 조절한다. */
+@media (max-width:639px) {
+  #app:has(#stage .cipher-figures) .top{padding-top:8px}
+  #stage:has(.cipher-figures) .hero .jua{line-height:1.25;text-wrap:balance}
+  .cipher-figures>svg{max-height:clamp(80px,calc(50dvh - 320px),128px)}
+}
+@media (max-width:639px) and (max-height:780px) {
+  #stage:has(.cipher-figures) .slot{height:48px}
+  #stage:has(.cipher-figures) .key{min-height:46px}
+  #stage:has(.cipher-figures) #kmsg:empty{min-height:0}
+}
+#skip[hidden]{display:none}
+/* 벌집은 일곱 글자의 상대 위치와 터치 영역을 함께 조정한다. */
+@media (max-height:980px) {
+  #app:has(#round .hive) .top{padding-top:6px}
+  #stage:has(#round .hive) .card{padding-block:6px}
+  #stage:has(#round .hive)>.card{padding-block:5px!important}
+  #stage:has(#round .hive)>.card p{display:none}
+  #round:has(.hive){gap:7px!important}
+  #round .hive{zoom:.8}
+  #round:has(.hive) #cur{line-height:1.2;min-height:44px}
+  #round:has(.hive) .btn{min-height:46px}
+  #round:has(.hive) #chips{margin-top:4px!important}
+}
+@media (max-height:800px) {
+  #round .hive{zoom:.68}
+  #round:has(.hive) #cur{min-height:36px;line-height:1.1}
+  #round:has(.hive) #end:disabled:has(+ #skip:not([hidden])){display:none}
+}
 /* 폴더블·태블릿의 숫자 퍼즐은 문제와 입력판을 나란히 배치한다. */
 @media (min-width:640px) {
   #app:has(#stage #kok){max-width:860px}
-  #stage:has(#kok){
+  :is(#stage,#round):has(>div>#slots){
     display:grid!important;
     grid-template-columns:minmax(0,1.1fr) minmax(270px,1fr);
     align-items:start;
   }
-  #stage:has(#kok)>:is(section,button){grid-column:1/-1}
-  #stage>div:has(#kok){align-self:center}
+  :is(#stage,#round):has(#kok)>:is(section,button){grid-column:1/-1}
+  :is(#stage,#round)>div:has(>#slots){align-self:center}
   #stage:has(#kok) .btn{padding-inline:8px}
   #stage:has(#kok) .eq{font-size:clamp(18px,2.7vw,23px);gap:5px}
 }
