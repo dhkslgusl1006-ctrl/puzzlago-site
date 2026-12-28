@@ -509,6 +509,30 @@ app.addEventListener?.('click', e => {
   if (e.target.closest('[data-feedback]')) openFeedback();
 });
 
+// 자동 조절은 기기별로 오늘의 첫 풀이에만 적용한다. 연습·대결의 기본 모드는 그대로 둔다.
+function dailyMode() {
+  return MODES.some(m => m.id === S.adaptive?.mode) ? S.adaptive.mode : S.mode;
+}
+const routeMode = route => route.real ? dailyMode() : S.mode;
+function adaptDaily(day, mode, marks) {
+  const prior = S.adaptive;
+  if (!prior || prior.day >= day || !Array.isArray(marks) ||
+      marks.length !== (weekIdx(day) === 6 ? 5 : 3) || !marks.every(x => typeof x === 'boolean')) return;
+  const clean = marks.filter(Boolean).length;
+  const trend = clean === marks.length ? 1 : clean * 2 < marks.length ? -1 : 0;
+  const repeat = prior.mode === mode && prior.trend === trend;
+  const next = MODES[MODES.findIndex(m => m.id === mode) + (repeat ? trend : 0)]?.id || mode;
+  S.adaptive = {day, mode:next, trend:repeat ? 0 : trend, clean, total:marks.length, previous:mode};
+}
+function adaptiveNote() {
+  const a = S.adaptive;
+  if (!a?.day) return '두 번 연속 모두 한 번에 맞히면 한 단계 높이고, 한 번에 맞힌 문제가 두 번 연속 절반 미만이면 한 단계 낮춰요.';
+  const reason = a.previous !== a.mode
+    ? (a.clean === a.total ? '두 번 연속 모두 한 번에 맞혔어요!' : '두 번 연속 한 번에 맞힌 문제가 절반 미만이었어요.')
+    : `지난번엔 ${a.total}문제 중 ${a.clean}개를 한 번에 맞혔어요.`;
+  return `${reason} 다음 도전은 ${modeName(dailyMode())} 모드예요.`;
+}
+
 function renderHome() {
   renderedDay = today();
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
@@ -523,7 +547,8 @@ function renderHome() {
   const feedback = feedbackButton();
   const dt = parseDay(t);
   const weekDone = weekDays(t);
-  const course = wi < 6 && !done ? savedCourse(t, wi, S.mode) : null, solvedN = course ? course.res.length : 0;
+  const course = wi < 6 && !done ? savedCourse(t, wi, dailyMode()) : null, solvedN = course ? course.res.length : 0;
+  const inProgress = !!(paused?.r.real || course);
   app.innerHTML = `
   <div class="top"><img src="logo.png" alt="퍼즐라고 PUZZLAGO" style="height:44px;width:132px;object-fit:contain;mix-blend-mode:multiply"><div class="row">${statusPills()}${Cloud.enabled ? `<button class="iconbtn" data-go="account" aria-label="${me ? '내 계정' : '기록 저장하기'}" style="${me ? 'background:var(--mint)' : ''}">${ICON.user}</button>` : ''}</div></div>
   ${Billing.testOnly ? !Billing.enabled
@@ -539,6 +564,7 @@ function renderHome() {
         <div class="jua" style="font-size:25px;margin-top:14px;line-height:1.25">${isl.title}</div></div>
       <span class="emblem">${emblem(wi)}</span></div>
     <p style="font-size:14px;margin:8px 0 0;opacity:.9">${isl.desc}</p>
+    ${S.adaptive && !done ? `<div style="font-weight:bold;font-size:14px">맞춤 난이도 · ${modeName(dailyMode())}${dailyMode() === 'sprout' ? ' · 힌트 무료' : ' · 보유 힌트 소진 후 30코인씩'}</div>` : ''}
     <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${resumeToday ? '이어서 풀기 · ' + esc(paused.step) : done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
@@ -547,7 +573,13 @@ function renderHome() {
   ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
   <div class="pad" style="margin-top:16px">${runCard()}</div>
-  <div class="pad"><div class="sec"><h2>난이도</h2><span>언제든 바꿀 수 있어요</span></div>
+  <div class="pad"><div class="sec"><h2>난이도</h2><span>${inProgress ? '오늘의 퍼즐 진행 중' : '직접 선택하면 자동 조절 해제'}</span></div>
+    <section class="card" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between"><b>오늘의 퍼즐 자동 조절</b>
+        <button id="adaptive" class="btn ${S.adaptive ? 'mint' : 'line'}" aria-label="오늘의 퍼즐 난이도 자동 조절" aria-pressed="${!!S.adaptive}">${S.adaptive ? '켜짐' : '꺼짐'}</button></div>
+      <p class="note" style="margin:8px 0 0">${esc(adaptiveNote())}</p>
+      <p class="note" style="margin:6px 0 0">${S.adaptive ? '이 기기에서만 적용돼요. 아래는 연습과 대결의 기본 난이도예요. 직접 선택하면 자동 조절이 꺼져요.' : '이 기기에서 선택한 모드로 시작해요. 새싹만 힌트가 무료예요.'}</p>
+    </section>
     <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
     <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
@@ -558,7 +590,17 @@ function renderHome() {
   if (Billing.testOnly && !plusOk() && Billing.enabled) {
     app.querySelector('#testAge').onclick = () => { renderAgeGate(); window.scrollTo(0,0); };
   }
+  const canChange = mode => !inProgress || mode === dailyMode() ||
+    window.confirm('난이도를 바꾸면 진행 중인 오늘의 퍼즐을 처음부터 다시 풀게 돼요. 바꿀까요?');
+  app.querySelector('#adaptive').onclick = () => {
+    if (!canChange(S.mode)) return;
+    if (S.adaptive) delete S.adaptive;
+    else S.adaptive = {mode:S.mode};
+    save(); renderHome();
+  };
   app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    if (!canChange(b.dataset.mode)) return;
+    delete S.adaptive;
     S.mode = b.dataset.mode;
     if (S.account) S.modeDirty = true;
     save(); renderHome(); resumeSync();
@@ -617,7 +659,7 @@ function pausedGame() {
     const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
     if (!d?.paused || d.owner !== (S.owner || null) || d.day !== today() || !d.progress || !d.state) return null;
     const r = d.route;
-    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === S.mode && Number.isInteger(r.idx) && ISLANDS[r.idx]) {
+    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === routeMode(r) && Number.isInteger(r.idx) && ISLANDS[r.idx]) {
       if (r.bonus && !isPlus()) return null;
       if (r.archiveDay && (!archiveOpen(r.archiveDay) || r.idx !== weekIdx(r.archiveDay))) return null;
       if (r.real && S.log[today()]) return null;
@@ -641,7 +683,7 @@ function resumePuzzle(match = null) {
     const r = d.route;
     if (match ? !d.paused || !match(r) : d.paused) return false;
     restoring = d;
-    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === S.mode && Number.isInteger(r.idx) && ISLANDS[r.idx]
+    if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === routeMode(r) && Number.isInteger(r.idx) && ISLANDS[r.idx]
       && (!r.archiveDay || /^\d{4}-\d\d-\d\d$/.test(r.archiveDay))) {
       startPlay(r.idx, r.archiveDay, r.bonus);
     } else if (r.type === 'trip' && COMMUTE && workdays().includes(r.day) && ['am','pm'].includes(r.trip)
@@ -672,14 +714,14 @@ window.addEventListener('storage', e => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(); });
 
 function startPlay(idx, archiveDay = null, bonus = false) {
-  if (!restoring && resumePuzzle(r => r.type === 'island' && r.idx === idx && r.mode === S.mode &&
+  if (!restoring && resumePuzzle(r => r.type === 'island' && r.idx === idx && r.mode === routeMode(r) &&
       r.archiveDay === archiveDay && r.bonus === bonus)) return;
   if (bonus && (!isPlus() || idx !== 6)) return go('home');
   if (archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
   clearInterval(timer);
   view = 'play';
   const t = archiveDay || today(), real = !bonus && !archiveDay && idx === weekIdx(t) && !S.log[t];
-  const isl = ISLANDS[idx], mode = S.mode, level = levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
+  const isl = ISLANDS[idx], mode = real ? dailyMode() : S.mode, level = levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
   const threeRounds = (real || archiveDay) && isl.id !== 'treasure', saved = real && threeRounds ? savedCourse(t, idx, mode) : null;
   const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
   const route = {type:'island', idx, archiveDay, bonus, mode, seed, real, level};
@@ -1528,6 +1570,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     S.lastDone = t; S.best = Math.max(S.best, S.streak);
     S.stars += stars; S.isle[idx] += stars; S.plays++;
     S.log[t] = { i: idx, stars, score: res.score };
+    adaptDaily(t, mode, res.marks);
     for (const [d, c, extra] of [[3, 30], [7, 100, 'shield'], [30, 0, 'title'], [100, 0, 'frame']]) {
       if (S.streak >= d && !S.claimed[d]) { S.claimed[d] = true; coins += c; if (extra === 'shield') S.shields = Math.min(2, S.shields + 1); notes.push(`${d}일 연속 달성! ${c ? `코인 ${c}` : ''}${extra === 'shield' ? ' + 방파제' : extra === 'title' ? '칭호 퍼즐 탐험가' : extra === 'frame' ? '홈 화면 금색 테두리' : ''}`); }
     }
@@ -1535,6 +1578,8 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     if (weekDays(t) === WEEK_GOAL) { coins += WEEK_COINS; notes.push(`이번 주 ${WEEK_GOAL}일을 채웠어요! 코인 ${WEEK_COINS}`); }
     S.coins += coins;
     if (me || S.account) {
+      // 재접속 시 서버가 이미 맞춤 모드여도 보상 처리 후 기본 모드를 복원한다.
+      if (mode !== S.mode) S.modeDirty = true;
       const job = { record:S.log[t], mode, p_day: t, p_island: idx, p_score: Math.min(1000, Math.max(0, Math.round(res.score))), p_treasure: !!res.treasure, p_golden: res.golden || 0 };
       S.pending = (S.pending || []).filter(j => j.p_day !== t).concat([job]);
     }
@@ -1550,6 +1595,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     <div class="jua" style="font-size:56px;line-height:1.1;color:var(--teal2)">${res.score}<span style="font-size:24px">점</span></div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
     ${real && S.plays === 1 ? islandCard(true) : ''}
+    ${real && S.adaptive ? `<section class="card"><b>맞춤 난이도</b><p class="note" style="margin:6px 0 0">${esc(adaptiveNote())}</p></section>` : ''}
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
       <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">${t === today() ? '내일' : '오늘 퍼즐도'} ${t === today() ? '오면' : '풀면'} ${S.streak + 1}일</div></div></section>`
