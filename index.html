@@ -182,6 +182,28 @@ body:has(#opinion[open]){overflow:hidden}
   #stage:has(.cipher-figures) #kmsg:empty{min-height:0}
 }
 #skip[hidden]{display:none}
+.shell-home{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:700}
+.shell-home svg,.shell-meter svg{color:#ffce6a}
+.shell-meter{display:flex;align-items:center;gap:10px;margin-top:6px;height:22px;color:var(--teal2);font-size:13px;font-weight:700}
+.shell-meter>div{display:flex;gap:5px;flex:1}
+.shell-meter i{display:grid;place-content:center;flex:1;height:9px;border-radius:8px;background:var(--sand)}
+.shell-meter .current{background:var(--orange2)}
+.shell-meter .filled{background:var(--mint)}
+.shell-meter.gained span{color:var(--good)}
+@media(prefers-reduced-motion:no-preference){
+  .shell-meter.gained .current svg{animation:shell-pop .52s ease-out}
+  @keyframes shell-pop{0%{transform:scale(.4) rotate(-18deg)}55%{transform:scale(1.35) rotate(8deg)}100%{transform:scale(1)}}
+}
+.shell-book strong{color:var(--teal2);font-size:15px}
+.shell-book .g7{margin:14px 0;gap:4px}
+.shell-book .g7>div{display:grid;justify-items:center;gap:2px;background:var(--bg2);border-radius:14px;padding:6px 0;font-size:12px}
+.shell-book .g7 svg{color:#eee2cb;opacity:.4}
+.shell-book .g7 .part,.shell-book .g7 .full{background:var(--mintbg)}
+.shell-book .part svg{opacity:1;color:#84d6cb}
+.shell-book .full svg{opacity:1;color:#ffce6a}
+.shell-book .note{margin:8px 0 4px;color:var(--teal2);font-weight:700;text-align:left}
+.shell-book small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+@media(max-width:420px){.shell-meter{height:16px}.shell-meter svg{width:19px;height:18px}}
 /* 벌집은 일곱 글자의 상대 위치와 터치 영역을 함께 조정한다. */
 @media (max-height:980px) {
   #app:has(#round .hive) .top{padding-top:6px}
