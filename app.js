@@ -564,7 +564,7 @@ function renderHome() {
         <div class="jua" style="font-size:25px;margin-top:14px;line-height:1.25">${isl.title}</div></div>
       <span class="emblem">${emblem(wi)}</span></div>
     <p style="font-size:14px;margin:8px 0 0;opacity:.9">${isl.desc}</p>
-    ${S.adaptive && !done ? `<div style="font-weight:bold;font-size:14px">맞춤 난이도 · ${modeName(dailyMode())}${dailyMode() === 'sprout' ? ' · 힌트 무료' : ' · 보유 힌트 소진 후 30코인씩'}</div>` : ''}
+    ${S.adaptive && !done ? `<div style="font-weight:bold;font-size:14px">맞춤 난이도 · ${modeName(dailyMode())}${dailyMode() === 'sprout' ? ' · 힌트 무료' : ' · 3단계만 힌트 또는 코인 사용'}</div>` : ''}
     <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${resumeToday ? '이어서 풀기 · ' + esc(paused.step) : done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
@@ -645,7 +645,7 @@ function checkpoint(paused = false) {
 function trackPuzzle(ctx, read) {
   if (!playing) return {};
   const message = ctx.el.querySelector('.msg');
-  playing.state = () => ({...read(), message:message?.textContent, tone:message?.className});
+  playing.state = () => ({...read(), guideOpen:playing.guideOpen, message:message?.textContent, tone:message?.className});
   const d = restoring?.state || {};
   if (message && typeof d.message === 'string') {
     message.textContent = d.message;
@@ -736,8 +736,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
-  const hintLbl = () => { app.querySelector('#hintLbl').textContent = extraHints() && mode !== 'sprout' ? `+힌트 ${extraHints()}` : mode === 'sprout' ? '힌트 무료' : S.hints > 0 ? `힌트 ${S.hints}개` : '힌트 30'; };
-  hintLbl();
+  app.querySelector('#hintLbl').textContent = '단계 힌트';
   if (limit) {
     const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
     draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (left % 5 === 0) checkpoint(); if (!left) clearInterval(timer); }, 1000);
@@ -750,9 +749,9 @@ function startPlay(idx, archiveDay = null, bonus = false) {
       if (mode === 'sprout') return true;
       const remaining = extraHints();
       if (remaining) {
-        trial.mark('hint'); S.plusHint = {day:today(), used:4-remaining}; save(); hintLbl(); return true;
+        trial.mark('hint'); S.plusHint = {day:today(), used:4-remaining}; save(); return true;
       }
-      if (S.hints > 0) { S.hints--; save(); hintLbl(); sync('pz_use_hint'); return true; }
+      if (S.hints > 0) { S.hints--; save(); sync('pz_use_hint'); return true; }
       if (S.coins >= 30) { S.coins -= 30; save(); sync('pz_use_hint'); return true; }
       toast('코인이 부족해요. 퍼즐을 풀어 코인을 모아요'); return false;
     },
@@ -760,11 +759,72 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     timeLeft: () => left,
     done(res) { clearDraft(); clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t, mode); }
   };
-  let hintFn = null;
-  // 힌트 함수는 새로 보여 줄 것이 있는지 먼저 보고, 있을 때만 ctx.useHint() 로 값을 받아요
-  ctx.setHint = f => { hintFn = f; };
-  app.querySelector('#hint').onclick = () => { if (hintFn) hintFn(); };
+  bindGuides(ctx);
   if (isl.id === 'treasure') treasure(ctx); else if (threeRounds) dailyThree(ctx, idx, t, saved); else MOD[isl.id](ctx);
+}
+
+// 1·2단계는 읽기 전용이다. 실제 차감과 점수 반영은 기존 퍼즐별 함수가 담당한다.
+function bindGuides(ctx) {
+  const trigger = app.querySelector('#hint');
+  const cost = () => ctx.mode === 'sprout' ? '무료' : extraHints() ? '플러스 힌트 1개' : S.hints > 0 ? '보유 힌트 1개' : '30코인';
+  ctx.setHint = (apply, guide) => {
+    trigger.disabled = !apply;
+    trigger.onclick = null;
+    if (!apply) return;
+    let expanded = restoring?.state.guideOpen === true;
+    if (playing) playing.guideOpen = expanded;
+    trigger.onclick = () => {
+      const {start, clue, action, repeat, finished} = guide();
+      if (finished) return toast(finished);
+      const panel = document.createElement('dialog');
+      panel.id = 'guide';
+      panel.setAttribute('aria-labelledby','guide-title');
+      panel.innerHTML = `<div class="row" style="justify-content:space-between">
+        <h2 id="guide-title" class="jua">단계별 힌트</h2><button class="op-close" aria-label="힌트 닫기">×</button></div>
+        <p class="note">1·2단계는 무료예요. 점수도 그대로예요.</p>
+        <section><b>1단계 · 풀이 방향</b><p>${esc(start)}</p></section>
+        <button class="btn gold" id="guide-next">2단계 단서 보기 · 무료</button>
+        <div id="guide-details" hidden>
+          <section tabindex="-1"><b>2단계 · 한 걸음 더</b><p>${esc(clue)}</p></section>
+          <section><b>3단계 · ${esc(action)}</b>
+            <p class="note">${repeat ? '이미 사용한 힌트예요. 다시 봐도 차감되지 않아요.' : ctx.mode === 'sprout' ? '무료예요. 한 번에 맞힌 기록에서는 제외돼요.' : '이 문제에서 20점이 차감돼요. 한 번에 맞히기 보너스도 받을 수 없어요.'}</p>
+            <button class="btn main" id="guide-use"></button></section>
+        </div>
+        <button class="btn line" id="guide-close">직접 풀어 볼게요</button>`;
+      const $ = s => panel.querySelector(s);
+      const close = () => panel.close();
+      $('.op-close').onclick = $('#guide-close').onclick = close;
+      panel.onclose = () => panel.remove();
+      const next = $('#guide-next'), details = $('#guide-details'), use = $('#guide-use');
+      let quoted;
+      const quote = () => {
+        quoted = repeat ? '무료' : cost();
+        use.textContent = (repeat ? '다시 보기' : '3단계 사용') + ' · ' + quoted;
+      };
+      const showClue = () => {
+        next.hidden = true;
+        details.hidden = false;
+        quote();
+      };
+      next.onclick = () => {
+        expanded = true;
+        if (playing) playing.guideOpen = true;
+        checkpoint();
+        showClue();
+        details.querySelector('section').focus();
+      };
+      if (expanded) showClue();
+      use.onclick = () => {
+        if (!panel.open || details.hidden || !trigger.isConnected) return;
+        if (!repeat && cost() !== quoted) { quote(); return; }
+        close();
+        apply();
+        checkpoint();
+      };
+      app.appendChild(panel);
+      panel.showModal();
+    };
+  };
 }
 
 /* 점수 계산 (기획서 기준) */
@@ -930,9 +990,20 @@ MOD.hive = ctx => {
     const left = words.filter(w => !found.includes(w));
     if (!left.length) return say('단어를 모두 찾았어요', 'good');
     const news = left.filter(w => !hinted.has(w));
-    if (!news.length) { if (!left.includes(lastHint)) lastHint = left[0]; }
-    else { if (!ctx.useHint()) return; hints++; lastHint = news[Math.floor(Math.random() * news.length)]; hinted.add(lastHint); }
+    if (!news.length || (!ctx.isRun && left.includes(lastHint))) {
+      if (!left.includes(lastHint)) lastHint = left[0];
+    }
+    else { if (!ctx.useHint()) return; hints++; lastHint = ctx.isRun ? news[Math.floor(Math.random() * news.length)] : news[0]; hinted.add(lastHint); }
     say(`힌트: ${lastHint.slice(0, 2)}로 시작하는 ${lastHint.length}글자 단어`, 'info'); draw();
+  }, () => {
+    const left = words.filter(w => !found.includes(w));
+    const fresh = left.filter(w => !hinted.has(w));
+    const target = left.includes(lastHint) ? lastHint : fresh[0] || left[0];
+    return {
+      start:`가운데 ${P.c}를 꼭 넣어 ${minLen}글자 이상으로 만들어요. 같은 글자를 여러 번 써도 돼요.`,
+      clue:`${target?.length}글자 단어 중에 ${target?.[0]}로 시작하는 단어가 남아 있어요.`,
+      action:'첫 두 글자 보기', repeat:hinted.has(target), finished:!left.length && '단어를 모두 찾았어요'
+    };
   });
   if (ctx.goal) $('#skip').onclick = () => ctx.done(roundScore());
   $('#end').onclick = () => {
@@ -1005,6 +1076,13 @@ MOD.jamo = (ctx, mini) => {
     const keep = seq.slice(0, need), k = tiles.findIndex((t, kk) => t.j === ans[need] && !keep.includes(kk));
     if (k < 0 || !ctx.useHint()) return;
     seq = keep.concat(k); hints++; say('다음 블록을 넣어 줬어요', 'info'); draw();
+  }, () => {
+    const at = ans.findIndex((j,i) => tiles[seq[i]]?.j !== j);
+    return {
+      start:'뜻에 맞는 낱말을 소리 내어 보고, 첫소리와 모음을 차례로 찾아요.',
+      clue:`${at + 1}번째 블록에는 ${'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'.includes(ans[at]) ? '모음' : '자음'}이 필요해요.`,
+      action:'맞는 순서까지 남기고 한 칸 채우기', finished:solved ? '이미 풀었어요' : at < 0 && '필요한 블록을 모두 넣었어요. 개수를 확인해 보세요'
+    };
   });
   const d = trackPuzzle(ctx, () => ({seq,wrong,hints,solved}));
   wrong = countOf(d.wrong); hints = countOf(d.hints);
@@ -1053,7 +1131,10 @@ const ruleCipher = (ctx, mini) => {
     wrong++; ctx.onWrong?.(); return '아니에요. 그 규칙이 모든 예에 맞는지 확인해 보세요';
   }, '자물쇠 열기', () => ({wrong,hints,solved}));
   // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
-  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
+  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(ctx.isRun ? P.hint : P.rule, 'info'); }, () => ({
+    start:({figure:'세 꼭짓점의 위치를 고정하고, 같은 순서로 계산해 보세요.',operation:'앞 수와 뒤 수를 구분해 첫 식을 풀고 나머지 식에도 대입해 보세요.',sequence:'앞에서부터 몇 개씩 묶어 수가 어떻게 바뀌는지 살펴보세요.'})[P.kind],
+    clue:P.hint, action:'계산 규칙 보기', repeat:!!hints, finished:solved && '이미 풀었어요'
+  }));
 };
 MOD.cipher = (ctx, mini) => {
   if (!kid(ctx)) return ruleCipher(ctx, mini);
@@ -1076,7 +1157,11 @@ MOD.cipher = (ctx, mini) => {
     wrong++; ctx.onWrong?.(); return '틀렸어요. 꼭짓점 수를 다시 세어 볼까요?';
   }, '자물쇠 열기', () => ({wrong,hints,solved}));
   if (!solved) host.querySelectorAll('.q').forEach((q,i) => { if (i < hints) q.textContent = code[i]; });
-  ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { if (!ctx.useHint()) return; qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } else if (!solved) kp.say('숫자를 모두 보여 줬어요. 위에서부터 넣어 봐요', 'info'); });
+  ctx.setHint(() => { const qs = host.querySelectorAll('.q'); const i = [...qs].findIndex(q => q.textContent === '?'); if (i >= 0) { if (!ctx.useHint()) return; qs[i].textContent = code[i]; hints++; kp.say(`${i + 1}번 도형의 숫자를 보여 줬어요`, 'info'); } else if (!solved) kp.say('숫자를 모두 보여 줬어요. 위에서부터 넣어 봐요', 'info'); }, () => ({
+    start:'도형을 따라가며 뾰족한 꼭짓점을 하나씩 세어 봐요.',
+    clue:`첫 도형은 꼭짓점이 ${rows[0].k}개예요. ${rows[0].v}에서 꼭짓점 수를 빼 보세요.`,
+    action:'숫자 한 자리 보기', finished:solved ? '이미 풀었어요' : hints >= rows.length && '모두 공개했어요. 위에서부터 입력해요'
+  }));
 };
 
 /* 목: 숫자 저울섬 */
@@ -1113,7 +1198,11 @@ MOD.scale = (ctx, mini) => {
   }, '무게 확인', () => ({wrong,hints,solved}));
   if (restoring?.state.message == null) kp.say(`${String(ans).length}자리 숫자예요`, 'info');
   // 힌트는 하나뿐이라, 다시 누르면 값을 받지 않고 같은 힌트를 다시 보여 줘요
-  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); });
+  ctx.setHint(() => { if (solved || (!hints && !ctx.useHint())) return; hints = 1; kp.say(P.hint, 'info'); }, () => ({
+    start:kid(ctx) ? '같은 사과는 하나하나의 무게가 똑같아요.' : '같은 과일은 항상 같은 무게예요. 양쪽에서 같은 무게를 덜어도 저울은 수평이에요.',
+    clue:kid(ctx) ? `사과 ${P.eqs[0][0][0][1]}개가 한쪽에 있어요. 한 개의 무게는 표시된 무게보다 작아요.` : `구할 무게는 ${P.q}예요. 답은 ${ans % 2 ? '홀수' : '짝수'}예요.`,
+    action:'계산 방법 보기', repeat:!!hints, finished:solved && '이미 풀었어요'
+  }));
 };
 
 /* 금: 초성 탐정섬 */
@@ -1159,7 +1248,11 @@ MOD.chosung = (ctx, mini) => {
   wrong = countOf(d.wrong); hints = countOf(d.hints); firstShown = !!d.firstShown;
   if (typeof d.text === 'string') $('#ans').value = d.text.slice(0,128);
   if (d.solved && !ctx.isRun && $('#ans').value.replace(/\s/g,'') === P.a) $('#f').requestSubmit();
-  ctx.setHint(() => { if (solved || (!firstShown && !ctx.useHint())) return; if (!firstShown) { firstShown = true; hints++; } say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); });
+  ctx.setHint(() => { if (solved || (!firstShown && !ctx.useHint())) return; if (!firstShown) { firstShown = true; hints++; } say(`첫 글자는 "${P.a[0]}"이에요`, 'info'); }, () => ({
+    start:'첫 단서에 맞는 낱말을 몇 개 떠올린 뒤 초성을 순서대로 비교해 보세요.',
+    clue:`첫 글자에는 받침이 ${(P.a.charCodeAt(0)-44032)%28 ? '있어요' : '없어요'}.`,
+    action:'첫 글자 보기', repeat:firstShown, finished:solved && '이미 풀었어요'
+  }));
   draw();
 };
 
@@ -1197,7 +1290,13 @@ MOD.emoji = (ctx, mini) => {
   const d = trackPuzzle(ctx, () => ({off:[...off],wrong,hints,solved,choice:solved ? P.a : null}));
   wrong = countOf(d.wrong); hints = countOf(d.hints);
   if (Array.isArray(d.off)) off = new Set(d.off.filter(o => opts.includes(o) && o !== P.a));
-  ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (solved) return; if (!w) return say('이제 하나만 남았어요', 'info'); if (ctx.useHint()) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } });
+  ctx.setHint(() => { const w = opts.find(o => o !== P.a && !off.has(o)); if (solved) return; if (!w) return say('이제 하나만 남았어요', 'info'); if (ctx.useHint()) { off.add(w); hints++; draw(); say('틀린 보기 하나를 지웠어요', 'info'); } }, () => ({
+    start:'그림을 왼쪽부터 말로 바꿔 보세요. 어떤 장면이나 표현이 떠오르나요?',
+    clue:/^[A-Za-z]/.test(P.a) ? '그림을 영어로 읽어 보세요. 보기의 영어 표현과 소리나 뜻을 비교해 봐요.'
+      : P.a.length === 4 ? '네 글자 표현이에요. 앞의 두 글자와 뒤의 두 글자가 각각 어떤 그림과 연결되는지 보세요.'
+      : `첫 글자는 “${P.a[0]}”예요. 마지막 그림까지 설명하는 보기를 찾아보세요.`,
+    action:'틀린 보기 하나 지우기', finished:solved ? '이미 풀었어요' : !opts.some(o => o !== P.a && !off.has(o)) && '이제 하나만 남았어요'
+  }));
   draw();
   if (d.solved && !ctx.isRun && d.choice === P.a) $('#opts').querySelectorAll('[data-i]')[opts.indexOf(P.a)].onclick();
 };
