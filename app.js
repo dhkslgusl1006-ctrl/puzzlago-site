@@ -380,6 +380,7 @@ function leaveAccount(erase = false) {
       else keepJournal(id);
     }
   } catch { storageFailed(); if (!erase) return false; cleaned = false; }
+  if (!demo) try { for (const m of MODES) localStorage.removeItem(inviteKey(m.id)); } catch { cleaned=false; }
   clearDraft();
   clearTimeout(me?.retry);
   me = null;
@@ -562,7 +563,7 @@ async function connect(u) {
     }
     if (me !== owner) return;
     owner.ready = true;
-    if (view === 'home' && !playing) resumePuzzle();
+    if (view === 'home' && !playing && !invite) resumePuzzle();
     owner.failed = false;
     if (st.import === 'imported') toast('이 기기 기록을 계정에 옮겼어요');
     else if (st.import === 'kept_account') toast('계정에 저장된 기록을 불러왔어요');
@@ -743,6 +744,7 @@ function renderHome() {
     : S.age?.band !== 'adult'
       ? '<section class="card"><p>현재 보호 모드로 이용 중이에요. 입력을 건너뛰었거나 잘못 선택했다면 다시 확인해 주세요.</p><button class="btn line" id="testAge">태어난 해 다시 고르기</button></section>'
       : plusBanner('플러스 구독 테스트', 'RevenueCat 테스트 · 실제 청구 없음') : ''}
+  ${invitationCard()}
   <div class="pad">${syncNote()}<div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
   <div class="pad" style="margin-top:16px">${streakCard()}<section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
@@ -757,6 +759,7 @@ function renderHome() {
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${resumeToday ? '이어서 풀기 · ' + esc(paused.step) : done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
   ${paused && !resumeToday ? '<div class="pad" style="margin-top:16px"><button class="btn mint" style="width:100%" id="continuePuzzle">이어서 풀기 · '+esc(paused.label)+'</button></div>' : ''}
+  <div class="pad" style="margin-top:12px">${inviteButton()}</div>
   <div class="pad" style="margin-top:16px">${missionCard(t)}</div>
   <div class="pad" style="margin-top:16px">${islandCard()}</div>
   ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
@@ -794,6 +797,9 @@ function renderHome() {
     if (S.account) S.modeDirty = true;
     save(); renderHome(); resumeSync();
   });
+  const own=done && S.lastDaily?.day===t && S.lastDaily.score===S.log[t].score && MODES.some(m=>m.id===S.lastDaily.mode);
+  bindInviteSender(t,own ? S.lastDaily.mode : dailyMode(),own ? S.lastDaily.score : null);
+  bindInvitation();
   bindLogin();
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => {
     const idx = +b.dataset.play;
@@ -816,8 +822,9 @@ const draftKey = 'puzzlago.play.v1';
 let playing = null, restoring = null;
 const countOf = n => Number.isSafeInteger(n) && n > 0 ? Math.min(n, 100000) : 0;
 function clearDraft() {
+  const key=playKey(playing?.route);
   playing = null;
-  if (!demo) try { localStorage.removeItem(draftKey); } catch { storageFailed(); }
+  if (!demo) try { localStorage.removeItem(key); } catch { storageFailed(); }
 }
 function beginDraft(route, progress) {
   if (demo) return;
@@ -828,7 +835,7 @@ function checkpoint(paused = false) {
   const {day,owner,route,progress,state} = playing;
   if (day !== today()) return;
   try {
-    localStorage.setItem(draftKey, JSON.stringify({day,owner,route,paused:paused === true,progress:progress(),state:state()}));
+    localStorage.setItem(playKey(route), JSON.stringify({day,owner,route,paused:paused === true,progress:progress(),state:state()}));
   } catch { storageFailed(); }
 }
 function trackPuzzle(ctx, read) {
@@ -846,7 +853,7 @@ function pausedGame() {
   if (demo || !S.age || (S.owner && S.owner !== me?.id)) return null;
   try {
     const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
-    if (!d?.paused || d.owner !== (S.owner || null) || d.day !== today() || !d.progress || !d.state) return null;
+    if (!d || (!d.paused && !invite) || d.owner !== (S.owner || null) || d.day !== today() || !d.progress || !d.state) return null;
     const r = d.route;
     if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === routeMode(r) && Number.isInteger(r.idx) && ISLANDS[r.idx]) {
       if (r.bonus && !isPlus()) return null;
@@ -870,7 +877,7 @@ function resumePuzzle(match = null) {
     if (!d || d.owner !== (S.owner || null)) return false;
     if (d.day !== today() || !d.state || !d.progress) { clearDraft(); return false; }
     const r = d.route;
-    if (match ? !d.paused || !match(r) : d.paused) return false;
+    if (match ? (!d.paused && !invite) || !match(r) : d.paused) return false;
     restoring = d;
     if (r.type === 'island' && typeof r.bonus === 'boolean' && r.mode === routeMode(r) && Number.isInteger(r.idx) && ISLANDS[r.idx]
       && (!r.archiveDay || /^\d{4}-\d\d-\d\d$/.test(r.archiveDay))) {
@@ -898,22 +905,62 @@ for (const event of ['click','input','submit']) document.addEventListener(event,
 window.addEventListener('pagehide', checkpoint);
 // 다른 탭이 진행하거나 로그아웃한 뒤 이전 화면이 종료되면서 덮어쓰지 않는다.
 window.addEventListener('storage', e => {
-  if (e.key === draftKey || e.key === null) playing = null;
+  if (e.key === playKey(playing?.route) || e.key === null) playing = null;
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(); });
 
-function startPlay(idx, archiveDay = null, bonus = false) {
-  if (!restoring && resumePuzzle(r => r.type === 'island' && r.idx === idx && r.mode === routeMode(r) &&
+// 별도 연습은 보관함과 같은 일일 출제를 사용하고, 기본 게임 저장 슬롯을 건드리지 않는다.
+const inviteKey = mode => draftKey+'.daily.'+mode;
+const playKey = route => route?.type==='friend' ? inviteKey(route.mode) : draftKey;
+function invitePractice({day,mode}) {
+  if (S.log[day] || mode!==dailyMode() || (S.course?.day===day && S.course.mode!==mode)) return true;
+  try {
+    const extra=JSON.parse(localStorage.getItem(inviteKey(mode))||'null');
+    if (extra?.day===day && extra.owner===(S.owner||null)) return true;
+    const d=JSON.parse(localStorage.getItem(draftKey)||'null');
+    return d?.day===day && !(d.route?.real && d.route.mode===mode && d.owner===(S.owner||null));
+  } catch { return true; }
+}
+function playInvite(target) {
+  const {day,mode}=target, idx=weekIdx(day);
+  const start=()=>startPlay(idx,day,false,target);
+  try {
+    const d=JSON.parse(localStorage.getItem(inviteKey(mode))||'null');
+    if (d?.day===day && d.owner===(S.owner||null) && d.route?.type==='friend' &&
+        d.route.mode===mode && d.route.idx===idx && d.state && d.progress) {
+      restoring=d;
+      start();
+      if (playing?.route.type==='friend') return;
+    }
+  } catch { clearInterval(timer); }
+  finally { restoring=null; }
+  start();
+}
+function inviteResult(target,res) {
+  view='result';
+  app.innerHTML=header('친구 도전 완료')+`<div class="voyage">
+    <section class="hero"><small>${modeName(target.mode)} 모드 · 연습</small>
+      <h1>${ISLANDS[weekIdx(target.day)].name}</h1><div class="jua" style="font-size:38px">${res.score}점</div>
+      <p>${compareInvite(target.score,res.score)}</p></section>
+    <p class="detail">친구 도전 연습을 마쳤어요. 오늘의 퍼즐 기록과 보상은 그대로예요.</p>
+    ${target.day===today()?inviteButton():''}
+    <button data-go="home" class="btn main">홈으로</button></div>`;
+  bindInviteSender(target.day,target.mode,res.score);
+  bindNav(); window.scrollTo(0,0);
+}
+function startPlay(idx, archiveDay = null, bonus = false, challenge = null) {
+  if (!challenge && !restoring && resumePuzzle(r => r.type === 'island' && r.idx === idx && r.mode === routeMode(r) &&
       r.archiveDay === archiveDay && r.bonus === bonus)) return;
   if (bonus && (!isPlus() || idx !== 6)) return go('home');
-  if (archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
+  if (challenge && (challenge.day!==today() || archiveDay!==challenge.day || idx!==weekIdx(archiveDay))) return go('home');
+  if (!challenge && archiveDay && (!archiveOpen(archiveDay) || idx !== weekIdx(archiveDay))) return go('archive');
   clearInterval(timer);
   view = 'play';
   const t = archiveDay || today(), real = !bonus && !archiveDay && idx === weekIdx(t) && !S.log[t];
-  const isl = ISLANDS[idx], mode = real ? dailyMode() : S.mode, level = levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
+  const isl = ISLANDS[idx], mode = challenge ? challenge.mode : real ? dailyMode() : S.mode, level = challenge ? 0 : levelOf(idx), seed = bonus ? dayNum(bonusDay()) * 101 + 31 : dayNum(t) * 7 + idx + (real || archiveDay ? 0 : level * 7919);
   const threeRounds = (real || archiveDay) && isl.id !== 'treasure', saved = real && threeRounds ? savedCourse(t, idx, mode) : null;
   const limit = mode === 'forest' ? (isl.id === 'treasure' || threeRounds ? 480 : 240) : 0;
-  const route = {type:'island', idx, archiveDay, bonus, mode, seed, real, level};
+  const route = {type:challenge ? 'friend' : 'island', idx, archiveDay, bonus, mode, seed, real, level};
   if (restoring && Object.keys(route).some(k => restoring.route[k] !== route[k])) return go('home');
   const progress = restoring?.progress;
   let left = progress ? Math.min(limit, countOf(progress.left)) : saved && limit ? saved.left : limit;
@@ -921,7 +968,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
   beginDraft(route, () => ({...stageProgress, left}));
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="${bonus?'플러스로':archiveDay?'보관함으로':'홈으로'}">${ICON.back}</button>
-    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${bonus?'특별 섬':isl.day+'요일'} · ${MODES.find(m => m.id === mode).name} 모드 · ${bonus ? '보너스' : archiveDay ? archiveDay.slice(5)+' 다시 풀기' : real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
+    <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${bonus?'특별 섬':isl.day+'요일'} · ${MODES.find(m => m.id === mode).name} 모드 · ${challenge ? '친구 도전 연습' : bonus ? '보너스' : archiveDay ? archiveDay.slice(5)+' 다시 풀기' : real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
     <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
@@ -930,7 +977,7 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
     draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (left % 5 === 0) checkpoint(); if (!left) clearInterval(timer); }, 1000);
   }
-  app.querySelector('#back').onclick = () => go(bonus ? 'plus' : archiveDay ? 'archive' : 'home');
+  app.querySelector('#back').onclick = () => go(challenge ? 'home' : bonus ? 'plus' : archiveDay ? 'archive' : 'home');
   const ctx = {
     shellDay:real ? t : null, stageProgress, mode, rng: rngOf(seed), seed, level, t: tOf(level, mode), mini: false, archiveDay, bonus, week: real || archiveDay ? window.PZ_GEN.weekNo(dayNum(t)) : null,
     el: app.querySelector('#stage'),
@@ -946,7 +993,12 @@ function startPlay(idx, archiveDay = null, bonus = false) {
     },
     timeBonus: () => limit ? Math.min(left, 60) : 0,
     timeLeft: () => left,
-    done(res) { clearDraft(); clearInterval(timer); if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res); finish(idx, real, res, t, mode); }
+    done(res) {
+      clearDraft(); clearInterval(timer);
+      if (challenge) return inviteResult(challenge,res);
+      if (archiveDay || bonus) return replayResult(idx,bonus ? null : t,res);
+      finish(idx, real, res, t, mode);
+    }
   };
   bindGuides(ctx);
   if (isl.id === 'treasure') treasure(ctx); else if (threeRounds) dailyThree(ctx, idx, t, saved); else MOD[isl.id](ctx);
@@ -1566,6 +1618,105 @@ const SITE = 'https://puzzlago.com/';
 // 아이패드는 자신을 맥으로 알려서 터치 여부로 구분해요
 const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const canShare = () => !!window.Capacitor?.isNativePlatform?.() || (isPhone() && !!navigator.share);
+// 오늘의 도전장에는 날짜, 모드, 선택한 경우 점수만 넣는다.
+let invite = null;
+function readDailyInvite(search) {
+  const params = new URLSearchParams(search);
+  if (!params.has('daily') || params.has('duel') || demo || Billing.testOnly) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})-([stf])(?:-(\d{1,4}))?$/.exec(params.get('daily'));
+  if (params.getAll('daily').length!==1 || !m || Number(m[3])>1000 || ymd(parseDay(m[1]))!==m[1]) return {invalid:true};
+  return {day:m[1], mode:DUEL_MODE[m[2]], score:m[3]===undefined ? null : Number(m[3])};
+}
+const currentInvite = () => invite?.day === today() ? invite : null;
+function dailyMessage(day,mode,score) {
+  const withScore = Number.isInteger(score) && score>=0 && score<=1000;
+  const url = SITE+'?daily='+day+'-'+mode[0]+(withScore ? '-'+score : '');
+  return `퍼즐라고 · ${ISLANDS[weekIdx(day)].name} 도전장\n${modeName(mode)} 모드${withScore ? '에서 '+score+'점을 받았어요. 기록에 도전해 볼래요?' : '에서 오늘의 퍼즐을 같이 풀어 볼래요?'}\n${day} 23:59까지\n${url}`;
+}
+function inviteButton() {
+  return '<button class="btn line invite-send" id="daily-send">오늘의 퍼즐 도전장 보내기</button>';
+}
+function bindInviteSender(day,mode,score=null) {
+  const button=app.querySelector('#daily-send');
+  if (!button) return;
+  button.onclick=()=>{
+    if (day!==today()) return toast('날짜가 바뀌었어요. 홈에서 새 도전장을 보내세요.');
+    const panel=document.createElement('dialog');
+    panel.id='daily-dialog';
+    panel.setAttribute('aria-labelledby','daily-title');
+    panel.innerHTML=`<div class="spread"><h2 id="daily-title">친구에게 도전장 보내기</h2><button aria-label="닫기">×</button></div>
+      <p>친구도 같은 난이도로 풀어요. 이름과 정답은 보내지 않아요.</p>
+      ${score!=null ? '<label><input type="checkbox" checked> 내 점수 포함하기</label>' : ''}
+      <textarea readonly aria-label="도전장 내용" rows="6"></textarea>
+      <div class="grid g2"><button class="btn main">${canShare()?'공유하기':'도전장 복사'}</button><button class="btn line">링크만 복사</button></div>
+      <small role="status">카카오톡 대화방에 붙여 넣을 수 있어요.</small>`;
+    const field=panel.querySelector('textarea'), toggle=panel.querySelector('input');
+    const update=()=>{field.value=dailyMessage(day,mode,toggle?.checked ? score : null);};
+    if (toggle) toggle.onchange=update;
+    update();
+    panel.querySelector('.spread button').onclick=()=>panel.close();
+    panel.onclose=()=>panel.remove();
+    panel.querySelector('.line').onclick=async()=>{
+      if (day!==today()) {panel.close(); toast('오늘의 도전장이 만료됐어요.'); return;}
+      const url=field.value.split('\n').pop();
+      try {
+        await navigator.clipboard.writeText(url);
+        panel.close();
+        toast('도전장 링크를 복사했어요.');
+      } catch {
+        field.focus(); field.setSelectionRange(field.value.length-url.length,field.value.length);
+        panel.querySelector('small').textContent='선택한 링크를 직접 복사해 주세요.';
+      }
+    };
+    panel.querySelector('.main').onclick=async()=>{
+      if (day!==today()) {panel.close(); toast('오늘의 도전장이 만료됐어요.'); return;}
+      if (await sendText(field.value)) panel.close();
+      else if (panel.open) {
+        field.focus(); field.select();
+        panel.querySelector('small').textContent='직접 복사해서 친구에게 보내도 돼요.';
+      }
+    };
+    app.appendChild(panel);
+    panel.showModal();
+  };
+}
+function compareInvite(target,score) {
+  if (target==null) return '친구와 같은 퍼즐을 끝냈어요!';
+  const diff=score-target;
+  return `친구 ${target}점 · 나 ${score}점 · ${diff===0?'동점이에요!':diff>0?diff+'점 앞섰어요!':(-diff)+'점 차이예요'}`;
+}
+function invitationCard() {
+  if (!invite) return '';
+  const active=currentInvite();
+  const close='<button id="invite-close" aria-label="도전장 닫기">×</button>';
+  if (!active) return `<section class="card spread invite-card"><b>${invite.invalid?'도전장 주소를 확인해 주세요.':'오늘 날짜의 도전장만 열 수 있어요.'}</b>${close}</section>`;
+  const {mode,day,score}=active, practice=invitePractice(active);
+  const matching=S.lastDaily?.day===day && S.lastDaily.mode===mode && S.log[day]?.score===S.lastDaily.score;
+  return `<section class="card invite-card">
+    <div class="spread"><b>친구의 도전장 · ${modeName(mode)} 모드</b>${close}</div>
+    <strong>${ISLANDS[weekIdx(day)].name}${score!=null?' · 목표 '+score+'점':''}</strong>
+    ${matching && score!=null?`<p>${compareInvite(score,S.log[day].score)}</p>`:''}
+    <p>${practice?'기존 기록을 유지하고 별도 연습으로 풀어요. 추가 보상은 없어요.'+(mode==='sprout'?'':' 3단계 힌트는 평소처럼 차감돼요.'):'오늘의 퍼즐로 풀어요. 진행 중이면 이어서 시작해요.'} 오늘 자정까지 열 수 있어요.</p>
+    <button class="btn main" id="invite-start">${practice?'친구와 같은 문제 연습하기':'도전 시작하기'}</button>
+  </section>`;
+}
+function bindInvitation() {
+  if (!invite) return;
+  app.querySelector('#invite-close').onclick=()=>{
+    invite=null;
+    try { history.replaceState(null,'',location.pathname); } catch {}
+    if (!resumePuzzle()) renderHome();
+  };
+  if (currentInvite()) app.querySelector('#invite-start').onclick=()=>{
+    const target=currentInvite();
+    if (!target) return renderHome();
+    if (S.owner && me?.id!==S.owner) return toast('계정 연결 후 다시 눌러 주세요.');
+    if (invitePractice(target)) playInvite(target);
+    else if (!resumePuzzle()) startPlay(weekIdx(target.day));
+    window.scrollTo(0,0);
+  };
+}
+
 async function sendText(text) {
   const cap = window.Capacitor, native = cap?.isNativePlatform?.() && cap.Plugins?.Share;
   try {
@@ -1868,6 +2019,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     else S.streak = 1;
     S.lastDone = t; S.best = Math.max(S.best, S.streak);
     S.stars += stars; S.isle[idx] += stars; S.plays++;
+    S.lastDaily={day:t,mode,score:res.score};
     S.log[t] = { i: idx, stars, score: res.score };
     keepStamp(idx,3);
     if (S.shells) delete S.shells[t];
@@ -1896,6 +2048,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     <div class="jua" style="font-size:56px;line-height:1.1;color:var(--teal2)">${res.score}<span style="font-size:24px">점</span></div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
     ${real && S.plays === 1 ? islandCard(true) : ''}
+    ${real && t===today() ? `${currentInvite()?.mode===mode ? `<section class="card invite-card"><b>${compareInvite(invite.score,res.score)}</b></section>` : ''}${inviteButton()}` : ''}
     ${real ? missionCard(t) + shellCollection(t) : ''}
     ${real && S.adaptive ? `<section class="card"><b>맞춤 난이도</b><p class="note" style="margin:6px 0 0">${esc(adaptiveNote())}</p></section>` : ''}
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
@@ -1913,6 +2066,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     ${plusBanner('놓친 섬도 다시 풀고 싶다면', '퍼즐라고 플러스로 지난 섬 다시 풀기')}<div style="height:16px"></div></div>`;
   bindLogin();
   app.querySelector('#share').onclick = () => sendText(share);
+  if (real && t===today()) bindInviteSender(t,mode,res.score);
   bindNav();
   window.scrollTo(0, 0);
 }
@@ -2353,21 +2507,22 @@ function renderAgeGate() {
   const ageField = `<label for="birthYear">태어난 해</label>
     <select id="birthYear" autocomplete="off" class="field"><option value="">선택 안 함</option>${years.map(v => `<option value="${v}">${v}년</option>`).join('')}</select>
     <p class="note">출생연도는 저장하지 않아요. 연령대와 계정 이용 가능 여부만 기기에 기억해요.</p>`;
-  let mode = first && !S.plays ? 'sprout' : S.mode;
+  const incoming=currentInvite();
+  let mode = first && !S.plays ? incoming?.mode || 'sprout' : S.mode;
   if (first) {
     renderedDay = today();
     app.innerHTML = `<div class="welcome pad">
       <img class="welcome-logo" src="logo.png" alt="퍼즐라고">
-      <h1>${duel ? '친구의 도전장이 왔어요!' : '오늘의 퍼즐로 섬을 키워요'}</h1>
-      <p>${duel ? '친구와 같은 문제를 풀고 기록을 비교해요.' : '매일 퍼즐을 마치면 작은 모래톱이 자라요.'}</p>
+      <h1>${duel || incoming ? '친구의 도전장이 왔어요!' : '오늘의 퍼즐로 섬을 키워요'}</h1>
+      <p>${incoming ? modeName(incoming.mode)+' 모드로 친구와 같은 퍼즐을 풀어 보세요.' : duel ? '친구와 같은 문제를 풀고 기록을 비교해요.' : '매일 퍼즐을 마치면 작은 모래톱이 자라요.'}</p>
       <div class="welcome-map">${Island.art(6)}
         <div class="welcome-today" id="todayPreview">${duel ? emblem(6,34)+'<div><small>친구와 이어달리기</small><strong>'+modeName(duel.mode)+' 모드 · '+duel.score+'문제</strong></div>' : welcomeToday()}</div>
       </div>
-      ${duel ? '' : `<fieldset class="welcome-level"><legend>난이도 선택</legend>
+      ${duel || incoming ? '' : `<fieldset class="welcome-level"><legend>난이도 선택</legend>
         <div class="grid g3">${MODES.map(m => `<button class="mode" data-level="${m.id}" aria-pressed="${mode===m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
       </fieldset>`}
       ${Billing.testOnly && !duel ? '<h2>구독 확인 · 실제 청구 없음</h2>' : ''}
-      <button class="btn gold" id="quickStart">${Billing.testOnly && !duel ? '확인하고 계속' : duel ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
+      <button class="btn gold" id="quickStart">${Billing.testOnly && !duel ? '확인하고 계속' : duel || incoming ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
       <div class="welcome-options"><p class="welcome-info" id="ageInfo">출생연도를 입력하지 않으면 보호 모드로 시작해요.<br>로그인과 결제 없이 이 기기에만 기록해요.</p>
       <details class="welcome-age" ${Billing.testOnly ? 'open' : ''}><summary>출생연도 입력 (선택)</summary>${ageField}</details></div>
       ${helpLinks()}
@@ -2398,6 +2553,7 @@ function renderAgeGate() {
     if (first) S.mode = mode;
     save();
     if (duel) go('run');
+    else if (first && invite) go('home');
     else if (Billing.testOnly) go(plusOk() ? 'plus' : 'home');
     else if (!first) go('account');
     else if (S.log[today()]) go('home');
@@ -2439,6 +2595,7 @@ function renderRanking() {
   bindNav();
 }
 
+invite = readDailyInvite(location.search);
 duel = readDuel();
 // 달력 날짜로 다음 자정을 계산한다. 백그라운드에서 멈춘 타이머는 복귀 때 다시 잡는다.
 let midnightTimer;
@@ -2469,7 +2626,7 @@ window.addEventListener('focus', resume);
 window.Capacitor?.Plugins?.App?.addListener('resume', resume);
 checkDay();
 billingAction('load');
-if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else if (!resumePuzzle()) renderHome();
+if (demo) go(demoPage); else if (!S.age) renderAgeGate(); else if (duel) go('run'); else if (invite || !resumePuzzle()) renderHome();
 // 쓸 곳이 없던 캐릭터 모자는 상점에서 뺐어요. 이미 산 손님에게는 코인을 돌려줘요(계정 기록은 서버 0002 파일이 돌려줘요)
 if (S.hat && !S.account) { S.hat = false; S.coins += 120; save(); refresh(); toast('캐릭터 모자가 없어져서 코인 120개를 돌려드렸어요'); }
 // 안드로이드 앱: 뒤로 버튼(또는 뒤로 가기 몸짓)

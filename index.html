@@ -182,6 +182,20 @@ body:has(#opinion[open]){overflow:hidden}
   #stage:has(.cipher-figures) #kmsg:empty{min-height:0}
 }
 #skip[hidden]{display:none}
+.invite-card{margin:0 18px 14px;background:var(--mintbg);word-break:keep-all}
+.pad>.invite-card{margin:0}
+.invite-card .spread{color:var(--teal2)}
+.invite-card .spread button,#daily-dialog .spread button{font:26px system-ui;min-width:44px;min-height:44px}
+.invite-card p,#daily-dialog p,#daily-dialog small{font-size:14px;line-height:1.5;margin:8px 0}
+.invite-card .btn,.invite-send,#daily-dialog .btn{width:100%;padding-inline:8px;min-height:48px;font-size:15px}
+#daily-dialog{width:min(400px,94vw);padding:16px;border:var(--b);box-shadow:var(--sh);border-radius:18px;color:var(--ink);background:var(--card);max-height:92dvh;overflow:auto;word-break:keep-all}
+#daily-dialog::backdrop{background:#112e35a8}
+#daily-dialog h2{font-size:19px;margin:0}
+#daily-dialog textarea{width:100%;padding:12px;margin:8px 0;border:var(--b);border-radius:12px;background:var(--bg2);font:inherit;font-size:16px;resize:vertical;overflow-wrap:anywhere}
+#daily-dialog label{display:flex;align-items:center;gap:6px;min-height:44px}
+#daily-dialog input{width:20px;height:20px;accent-color:var(--teal)}
+#daily-dialog small{display:block;text-align:center;color:var(--muted)}
+body:has(#daily-dialog[open]){overflow:hidden}
 .mission,.stamp-book{font-size:15px}
 .mission-body{display:flex;gap:12px;align-items:center;margin:10px 0}
 .mission ol{list-style:none;padding:0;margin:0;flex:1}
