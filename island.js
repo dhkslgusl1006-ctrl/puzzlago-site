@@ -9,7 +9,52 @@ window.PZ_ISLAND = (() => {
     const [start, name] = stages[level], next = stages[level + 1];
     return { days, level, name, next, percent: next ? 100 * (days-start)/(next[0]-start) : 100 };
   }
-  function art(level) {
+  // 장식은 각 구역에 하나씩. 저장 데이터에서는 목록에 있는 ID만 읽는다.
+  const zones = {beach:'해변',sea:'바다',sky:'하늘'};
+  const decor = [
+    {id:'parasol', zone:'beach', name:'산호 파라솔', need:1, shape:`
+      <ellipse cx="0" cy="19" rx="21" ry="4" fill="#b87342" opacity=".4" stroke="none"/>
+      <g transform="rotate(-13 0 18)"><path d="M0 18V-22" stroke-width="3"/>
+      <path d="M-24 0Q-22-17 0-18Q22-17 24 0Q18 6 12 0Q0 7-12 0Q-18 6-24 0Z" fill="#ff7967"/>
+      <path d="M-12 0Q-11-11 0-18Q11-11 12 0Q0 7-12 0Z" fill="#fff5db"/></g>
+      <path d="M5 16h17l5 5H10Z" fill="#7ad5d2"/>`},
+    {id:'sail', zone:'sea', name:'귤빛 돛단배', need:2, shape:`
+      <path d="M-2 12V-24L10-20-2-16" fill="#ff7861"/>
+      <path d="M-6-15-21 6H-6Z" fill="#fff9dc"/><path d="M2-12Q15-5 18 6H2Z" fill="#ffba3d"/>
+      <path d="M-23 10H22L15 19H-14Z" fill="#ed7859"/>
+      <path d="M-25 20q6 4 12 0t12 0t12 0t12 0" stroke="#f4ffff" stroke-width="3"/>`},
+    {id:'balloon', zone:'sky', name:'딸기 열기구', need:3, shape:`
+      <path d="M-8 6-5 16H5L8 6" /><path d="M-6 16H6L4 23H-4Z" fill="#cb884a"/>
+      <path d="M-7 9C-28-5-17-24 0-24S28-5 7 9Z" fill="#ff7864"/>
+      <path d="M-3 9C-10-4-8-24 0-24S10-4 3 9Z" fill="#ffe48a"/>
+      <path d="M-17-5H17" stroke="#fff5d6" stroke-width="3"/>`},
+    {id:'shell', zone:'beach', name:'진주 조개', need:5, shape:`
+      <path d="M-12 10-22-5Q-24-12-16-12Q-13-21-6-17Q0-24 6-17Q13-21 16-12Q24-12 22-5L12 10Z" fill="#ffb1bc"/>
+      <path d="M-15-9-6 6M-6-13-2 6M6-13 2 6M15-9 6 6" stroke="#b64e69"/>
+      <ellipse cy="12" rx="23" ry="8" fill="#ed7e96"/><circle cy="3" r="10" fill="#c9dcff"/>
+      <circle cx="-3" r="4" stroke="none" fill="white"/><path d="M19-24v10m-5-5h10" stroke="#fff3af" stroke-width="3"/>`},
+    {id:'whale', zone:'sea', name:'아기 고래', need:7, shape:`
+      <path d="M-23 12Q-23-9-6-8Q7-8 12 6L19 3Q11 0 12-8Q19-9 21-4Q24-10 29-9Q30 0 24 3Q23 18 1 19H-13Z" fill="#648fe1"/>
+      <path d="M-21 11Q-8 14 7 10Q6 20-9 20Q-20 20-21 11Z" fill="#fff6de"/>
+      <circle cx="-12" cy="4" r="1.5" fill="#193e42"/><path d="M-4-12Q-7-22-14-20M-2-12Q0-23 6-21M-26 20H20" stroke="#f3ffff" stroke-width="3"/>`},
+    {id:'kite', zone:'sky', name:'별빛 가오리연', need:10, shape:`
+      <path d="M-1 11Q-6 24 14 20T29 30" stroke-width="1.6"/>
+      <path d="M-4-25 19-9-1 13-22-3Z" fill="#947ddd"/>
+      <path d="M-4-25-2-6-22-3ZM-2-6 19-9-1 13Z" fill="#ffcd56"/>
+      <path d="M3 16 12 24 13 16 3 24Z" fill="#ff8b7b"/>
+      <path d="M-2-14 0-9 6-8 2-4 3 1-2-2-7 1-6-4-10-8-4-9Z" fill="#fff5c7" stroke-width="1.2"/>`}
+  ];
+  function available(selection, pearls) {
+    return Object.fromEntries(decor.filter(d => d.need<=pearls && selection?.[d.zone]===d.id).map(d=>[d.zone,d.id]));
+  }
+  function scenery(level, selection) {
+    // 항구가 생기면 배 앞쪽으로 옮기고 무지개가 생기면 구름 위로 올린다.
+    const positions = {sky:stages[level][0]>=250?'85 26':'51 45', sea:level>=6?'328 175':'326 137', beach:level?'145 149':'170 145'};
+    return decor.filter(d=>selection?.[d.zone]===d.id).map(d=>
+      `<g data-ornament="${d.id}" transform="translate(${positions[d.zone]}) scale(${d.zone==='beach' ? .8 : 1})" stroke-width="2.2">${d.shape}</g>`
+    ).join('');
+  }
+  function art(level, selection) {
     const days = stages[level][0], night = days >= 340, sunset = days >= 310 && !night;
     const flower = (x,y,color) => `<g transform="translate(${x} ${y})" stroke-width="1.4">
       <path d="M0 0v9l5-4" stroke="#187654"/><path d="M-3-3a3 3 0 0 1 6 0a3 3 0 0 1 0 6a3 3 0 0 1-6 0a3 3 0 0 1 0-6" fill="${color}"/><circle r="2" fill="#ffcf61"/></g>`;
@@ -51,7 +96,8 @@ window.PZ_ISLAND = (() => {
       ${days>=280?'<path d="M10 156q5-21 22-25l-4-7 12 6q9-1 14 5l7 2-3 4q-13-4-19 3l-1 6-7-4q-8 2-14 10" fill="#78add6" stroke-width="2"/><circle cx="48" cy="135" r="1"/><path d="M5 155l8 3 9-2" stroke="#fff"/>':''}
       ${days>=365?'<path d="M115 34l-6-21 13 9 7-17 9 16 12-10-6 23z" fill="#ffcb4c" transform="translate(70 7) scale(.84)"/><path d="M264 188h54m-21-9h20m-38 16h19" stroke="#ffe18e"/>':''}
       <path d="M130 183q7 6 15 0q7 6 15 0m85 9h12" stroke="#faffef"/>
+      ${scenery(level, selection)}
     </svg>`;
   }
-  return {stages,progress,art};
+  return {stages,progress,art,zones,decor,available};
 })();

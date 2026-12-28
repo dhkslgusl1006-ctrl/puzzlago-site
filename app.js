@@ -188,18 +188,92 @@ function stampArt(i, tier, pearl = false) {
 function missionCard(day) {
   const {i,tier,tasks}=mission(day);
   const found=S.surprise?.day===day && S.surprise.found;
+  const unlocked=found && Island.decor.find(d=>d.need===pearlTotal());
   return `<section class="card mission">
     <div class="row" style="justify-content:space-between"><b>${day===today()?'오늘의':ISLANDS[i].day+'요일'} 미션</b><b>${tier===3?'모두 달성!':tier+' / 3'}</b></div>
     <div class="mission-body"><ol>${tasks.map((task,k)=>`<li class="${tier>k?'earned':''}"><span>${tier>k?'✓':k+1}</span>${task}<small>${stampNames[k+1]}</small></li>`).join('')}</ol>
     ${stampArt(i,tier,found)}</div>
-    ${found?'<div class="pearl-find"><i class="pearl"></i> 조개에서 진주를 발견했어요!</div>':''}
+    ${found?`<div class="pearl-find"><i class="pearl"></i> 조개에서 진주를 발견했어요!${unlocked?`<br>‘${unlocked.name}’ 장식이 열렸어요.`:''}</div>`:''}
     <p>${tier ? ISLANDS[i].short+' '+stampNames[tier]+' 우표 달성! 내 섬에 장식해 보세요.' : '힌트를 써도 괜찮아요. 미션마다 우표 색이 바뀌어요.'}</p>
     ${tier ? '<button class="btn line" data-go="island">내 섬에서 우표 보기</button>':''}
   </section>`;
 }
+const pearlTotal = () => ISLANDS.reduce((sum,_,i)=>sum+countOf(S.pearls?.[i]),0);
+const islandScene = level => Island.art(level,Island.available(S.decor,pearlTotal()));
+function decorPrompt() {
+  const count=pearlTotal(), next=Island.decor.find(d=>d.need>count);
+  return `<button id="decorate" class="card spread">
+    <span><b><i class="pearl"></i> 진주로 꾸미기 · ${count}개</b>
+    <small>${next ? `${next.need-count}개 더 모으면 ‘${next.name}’이 열려요` : '여섯 가지 장식을 모두 모았어요!'}</small></span>
+    <b aria-hidden="true">›</b></button>`;
+}
+function editIsland(level) {
+  const dialog=document.createElement('dialog');
+  const total=pearlTotal(), draft=Island.available(S.decor,total);
+  let zone='beach', preview=null;
+  dialog.id='decor-editor';
+  dialog.setAttribute('aria-labelledby','decor-title');
+  dialog.innerHTML=`<div class="spread"><h2 id="decor-title">내 섬 꾸미기</h2><b><i class="pearl"></i> 진주 ${total}개</b></div>
+    <div class="decor-preview"></div>
+    <p>모은 진주는 그대로예요. 구역마다 하나씩 골라요. 장식은 이 기기에 저장돼요.</p>
+    <div class="grid g3" aria-label="꾸밀 구역">${Object.entries(Island.zones).map(([id,label])=>`<button data-zone="${id}">${label}</button>`).join('')}</div>
+    <div class="grid g3 decor-items"></div>
+    <p class="decor-note" role="status"></p>
+    <div class="grid g2"><button class="btn line" id="decor-close">취소</button><button class="btn main" id="decor-save">저장하기</button></div>`;
+  const $=s=>dialog.querySelector(s);
+  const update=()=>{
+    const shown=preview ? {...draft,[zone]:preview.id} : draft;
+    $('.decor-preview').innerHTML=Island.art(level,shown)+pinnedStamp();
+    dialog.querySelectorAll('[data-zone]').forEach(b=>b.setAttribute('aria-pressed',String(zone===b.dataset.zone)));
+    dialog.querySelectorAll('[data-item]').forEach(b=>b.setAttribute('aria-pressed',String((shown[zone]||'')===b.dataset.item)));
+    $('#decor-save').disabled=!!preview;
+    const names=Island.decor.filter(d=>draft[d.zone]===d.id).map(d=>d.name);
+    $('.decor-note').textContent=preview ? `미리 보기 · ${preview.name}까지 진주 ${preview.need-total}개가 더 필요해요.`
+      : names.length ? names.join(' · ') : '장식 없이 원래 섬을 보여줘요.';
+  };
+  const choices=()=>{
+    preview=null;
+    $('.decor-items').innerHTML='<button data-item=""><span aria-hidden="true">×</span>없음<small>기본</small></button>'+
+      Island.decor.filter(d=>d.zone===zone).map(d=>`<button data-item="${d.id}">
+        <svg viewBox="-32 -30 64 64" width="48" height="48" aria-hidden="true" fill="none" stroke="#193e42" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">${d.shape}</svg>
+        ${d.name}<small>${total>=d.need?'사용 가능':`진주 ${d.need}개 · 미리 보기`}</small></button>`).join('');
+    dialog.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{
+      const item=Island.decor.find(d=>d.id===b.dataset.item && d.zone===zone);
+      if (item && item.need>total) {
+        preview=preview===item ? null : item;
+      } else {
+        preview=null;
+        if (!item) delete draft[zone];
+        else draft[zone]=item.id;
+      }
+      update();
+    });
+    update();
+  };
+  dialog.querySelectorAll('[data-zone]').forEach(b=>b.onclick=()=>{zone=b.dataset.zone;choices();});
+  $('#decor-close').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  $('#decor-save').onclick=()=>{
+    if (preview || !dialog.open || !dialog.isConnected) return;
+    const previous=S.decor;
+    S.decor=Island.available(draft,pearlTotal());
+    if (!save()) {
+      S.decor=previous;
+      $('.decor-note').textContent='저장 공간을 확인한 뒤 다시 눌러 주세요.';
+      return;
+    }
+    dialog.close();
+    renderIsland(level);
+    app.querySelector('#decorate').focus({preventScroll:true});
+    toast('이 기기에 섬 장식을 저장했어요');
+  };
+  choices();
+  app.appendChild(dialog);
+  dialog.showModal();
+}
 function stampBook() {
   const levels=ISLANDS.map((_,i)=>stampLevel(i));
-  const total=levels.reduce((n,_,i)=>n+countOf(S.pearls?.[i]),0);
+  const total=pearlTotal();
   return `<section class="card stamp-book">
     <div class="row" style="justify-content:space-between"><b>섬 우표첩 · ${levels.filter(Boolean).length}/7</b><b><i class="pearl"></i> 진주 ${total}개</b></div>
     <div class="stamp-list">${ISLANDS.map((x,i)=>{
@@ -2036,18 +2110,19 @@ const firstWeek = days => `<span class="first-week" aria-label="누적 ${days}�
 function islandCard(result = false) {
   const p = Island.progress(S);
   const unlocked = result && Island.stages[p.level][0] === p.days;
-  return `<button class="growth card" data-go="island" ${unlocked?'data-unlocked="true"':''}>${Island.art(p.level)}
+  return `<button class="growth card" data-go="island" ${unlocked?'data-unlocked="true"':''}>${islandScene(p.level)}
     <span style="flex:1"><small>${unlocked ? '새로운 모습이 열렸어요! · 누적 ' + p.days + '일' : '나만의 섬 · 누적 ' + p.days + '일'}</small>
     <strong>${p.name}</strong>${p.days<7 ? firstWeek(p.days) : progressBar(p)}<small>${distance(p)}</small></span><b>›</b></button>`;
 }
 function renderIsland(selected) {
   const p = Island.progress(S), level = selected ?? p.level, [n,name] = Island.stages[level];
   app.innerHTML = header('나만의 섬') + `<div class="voyage">
-    <section class="card isle-picture">${Island.art(level)}${pinnedStamp()}
+    <section class="card isle-picture">${islandScene(level)}${pinnedStamp()}
       <div class="caption">
         <div class="spread"><h1>${name}</h1><span class="tag solid">${level === p.level ? '현재 모습' : level > p.level ? '미리 보기' : '달성 완료'}</span></div>
         <p class="detail">${level > p.level ? `앞으로 ${n-p.days}일 더 풀면 이 모습으로 자라요.` : level < p.level ? '지나온 섬의 모습이에요.' : distance(p)}</p>
       </div></section>
+    ${decorPrompt()}
     ${p.days<7 ? `<section class="card stack"><div class="spread"><h2>첫 7일의 여정</h2><b class="count">${p.days} / 7일</b></div>
       ${firstWeek(p.days)}<p class="detail">1일에 작은 무인도, 3일에 야자수, 7일에 오두막이 생겨요. 연속으로 풀지 않아도 돼요.</p></section>` : ''}
     ${S.log[today()] ? '<p class="note">오늘의 성장을 마쳤어요. 내일 또 만나요!</p>' : '<button class="btn main" id="grow">오늘의 섬 풀기</button>'}
@@ -2058,6 +2133,7 @@ function renderIsland(selected) {
     <button class="btn line" data-go="archive">지난 섬 다시 풀기</button>
     ${plusBanner()}</div>${tabsNav('island')}`;
   bindNav();
+  app.querySelector('#decorate').onclick = () => editIsland(level);
   app.querySelectorAll('[data-stamp]').forEach(b => b.onclick = () => {
     const i=Number(b.dataset.stamp);
     if (!ISLANDS[i] || !stampLevel(i)) return;
