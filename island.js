@@ -54,7 +54,22 @@ window.PZ_ISLAND = (() => {
       `<g data-ornament="${d.id}" transform="translate(${positions[d.zone]}) scale(${d.zone==='beach' ? .8 : 1})" stroke-width="2.2">${d.shape}</g>`
     ).join('');
   }
-  function art(level, selection) {
+  // 주간 깃발은 진주 장식, 성장 단계와 별도로 적용한다.
+  const flags = [
+    {id:'wave',name:'파도',color:'#147e97',symbol:'<path d="M5 16q8-13 17-5-7-1-7 5 4 6 12 1-8 11-22 3Z" fill="#dcffff"/><path d="M6 25q5 3 10 0t10 0" fill="none" stroke="#9af3de" stroke-width="2"/>'},
+    {id:'star',name:'샛별',color:'#574094',symbol:'<path d="m16 5 3 8 9 1-7 6 2 9-7-5-7 5 2-9-7-6 9-1Z" fill="#ffe080"/>'},
+    {id:'sun',name:'해돋이',color:'#d95044',symbol:'<path d="M7 20a9 9 0 0 1 18 0" fill="#ffdf78"/><path d="M5 21h22m-18 4h14M16 5v3M5 10l2 2m18 0 2-2" fill="none" stroke="#fffaf0" stroke-width="2"/>'},
+    {id:'compass',name:'나침반',color:'#087566',symbol:'<circle cx="16" cy="17" r="10" fill="#fcf5dc"/><path d="M22 6 19 19 10 28 13 15Z" fill="#ef7459"/><path d="m10 28 3-13 6 4Z" fill="#234458"/><circle cx="16" cy="17" r="2" fill="#fff"/>'}
+  ];
+  function pennant(id) {
+    const flag=flags.find(f=>f.id===id);
+    if (!flag) return '';
+    return `<g data-pennant="${flag.id}" stroke="#183d42" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M2 2h28v38l-14-6-14 6Z" fill="${flag.color}"/>
+      <path d="M5 5v30l11-5 11 5V5" stroke="white" opacity=".6" stroke-width="1" fill="none"/>
+      <g stroke="none">${flag.symbol}</g><path d="M1 2h30" stroke-width="4"/><path d="M1 2h30" stroke="#ffcb71" stroke-width="2"/></g>`;
+  }
+  function art(level, selection, flag) {
     const days = stages[level][0], night = days >= 340, sunset = days >= 310 && !night;
     const flower = (x,y,color) => `<g transform="translate(${x} ${y})" stroke-width="1.4">
       <path d="M0 0v9l5-4" stroke="#187654"/><path d="M-3-3a3 3 0 0 1 6 0a3 3 0 0 1 0 6a3 3 0 0 1-6 0a3 3 0 0 1 0-6" fill="${color}"/><circle r="2" fill="#ffcf61"/></g>`;
@@ -97,7 +112,8 @@ window.PZ_ISLAND = (() => {
       ${days>=365?'<path d="M115 34l-6-21 13 9 7-17 9 16 12-10-6 23z" fill="#ffcb4c" transform="translate(70 7) scale(.84)"/><path d="M264 188h54m-21-9h20m-38 16h19" stroke="#ffe18e"/>':''}
       <path d="M130 183q7 6 15 0q7 6 15 0m85 9h12" stroke="#faffef"/>
       ${scenery(level, selection)}
+      ${flag ? `<g transform="translate(3 0) scale(.82)">${pennant(flag)}</g>` : ''}
     </svg>`;
   }
-  return {stages,progress,art,zones,decor,available};
+  return {stages,progress,art,zones,decor,available,flags,pennant};
 })();

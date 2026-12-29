@@ -147,6 +147,80 @@ const streakCard = () => {
 const WEEK_GOAL = 5, WEEK_COINS = 50;
 const weekDays = (t = today()) => { const mon = addDays(t, -weekIdx(t)); return ISLANDS.filter((x, i) => S.log[addDays(mon, i)]).length; };
 
+// 2026-12-28 월요일부터 네 주 단위로 순환한다. 완료 기록 하나를 한 번만 센다.
+const QUEST_START='2026-12-28';
+const QUESTS=[
+  {id:'wave', title:'세 섬을 찾아서', task:'서로 다른 날에 오늘의 섬 3곳 완료', goal:3, unit:'일', value:()=>1},
+  {id:'star', title:'별빛 수집가', task:'오늘의 퍼즐에서 별 6개 모으기', goal:6, unit:'개', value:r=>Math.min(3,countOf(r.stars))},
+  {id:'sun', title:'햇살을 모아', task:'오늘의 퍼즐 점수 합계 300점 달성', goal:300, unit:'점', value:r=>countOf(r.score)},
+  {id:'compass', title:'두 번의 멋진 항해', task:'두 날에 걸쳐 별 2개 이상씩 받기', goal:2, unit:'일', value:r=>r.stars>=2?1:0}
+];
+const mondayOf = day => addDays(day,-weekIdx(day));
+function weeklyQuest(day=today()) {
+  const monday=mondayOf(day);
+  if (monday<QUEST_START) return null;
+  const weeks=Math.round((dayNum(monday)-dayNum(QUEST_START))/7);
+  const quest=QUESTS[weeks%QUESTS.length];
+  let total=0;
+  for(let i=0;i<7;i++) {
+    const date=addDays(monday,i), record=S.log[date];
+    if (date<=day && record) total+=quest.value(record);
+  }
+  const earned=S.flagWeeks?.[monday]===quest.id;
+  return {...quest,monday,end:addDays(monday,6),total:earned?quest.goal:Math.min(quest.goal,total),earned};
+}
+function awardWeekly(day) {
+  const q=weeklyQuest(day);
+  if (!q || q.earned || q.total<q.goal) return false;
+  S.flagWeeks ||= {};
+  S.flagWeeks[q.monday]=q.id;
+  return true;
+}
+// 기존 이용자와 다른 기기에서 동기화한 날짜도 같은 기준으로 복원한다.
+function restoreFlags() {
+  const now=today(), weeks=new Set();
+  for (const d of Object.keys(S.log)) {
+    if (d>=QUEST_START && d<=now && /^\d{4}-\d\d-\d\d$/.test(d)) weeks.add(mondayOf(d));
+  }
+  let changed=false;
+  for (const mon of weeks) {
+    const end=addDays(mon,6);
+    if (awardWeekly(end<now?end:now)) changed=true;
+  }
+  return changed;
+}
+const flagCount = id => Object.values(S.flagWeeks||{}).filter(v=>v===id).length;
+const equippedFlag = () => flagCount(S.flag) ? S.flag : null;
+const flagSvg = id => `<svg viewBox="0 0 32 42" width="36" height="47" aria-hidden="true">${Island.pennant(id)}</svg>`;
+function weeklyCard(day=today(),compact=false) {
+  const q=weeklyQuest(day);
+  if (!q) return '';
+  const flag=Island.flags.find(f=>f.id===q.id);
+  const md=d=>d.slice(5).replace('-','.');
+  return `<section class="card weekly-quest${q.earned?' won':''}">
+    <div class="spread"><b>주간 특별 미션</b><small>${md(q.monday)} ~ ${md(q.end)}</small></div>
+    <div class="quest-info">${flagSvg(q.id)}
+      <div><strong>${q.title}</strong><div>${q.task}</div></div>
+    </div>
+    <div class="quest-track"><progress aria-label="주간 특별 미션" max="${q.goal}" value="${q.total}"></progress><b>${q.total} / ${q.goal}${q.unit}</b></div>
+    <div class="spread"><span>${q.earned?'✓ ':''}${flag.name} 깃발 ${q.earned?'획득!':'받기까지 '+(q.goal-q.total)+q.unit}</span>
+      ${q.earned?`<button class="btn mint" data-go="island" data-find-flag="${q.id}">${equippedFlag()===q.id?'내 깃발 보기':'내 섬에서 달기'}</button>`:''}</div>
+    ${compact?'':'<small>힌트를 써도 돼요. 연습은 제외하고 매주 월요일에 바뀌어요.</small>'}
+  </section>`;
+}
+function flagShelf() {
+  const pinned=equippedFlag();
+  return `<section class="card flag-shelf">
+    <div class="spread"><h2>주간 깃발</h2><b>${Island.flags.filter(f=>flagCount(f.id)).length} / ${Island.flags.length}종</b></div>
+    <div class="flag-list">${Island.flags.map(f=>{
+      const n=flagCount(f.id);
+      return `<button data-flag="${f.id}" aria-pressed="${pinned===f.id}" ${n?'':'disabled'}>${flagSvg(f.id)}
+        <b>${f.name}</b><small>${n ? n+'회' : '미획득'}</small></button>`;
+    }).join('')}</div>
+    <p class="detail">주간 특별 미션을 달성하면 깃발을 받아요. 깃발을 눌러 달거나 뗄 수 있어요.</p>
+  </section>`;
+}
+
 // 완료한 날은 동기화된 완료 기록에서 계산하고, 진행 중인 날만 이 기기에 저장한다.
 const shellGoal = day => weekIdx(day) === 6 ? 5 : ROUNDS.length;
 function shellsOn(day) {
@@ -199,7 +273,7 @@ function missionCard(day) {
   </section>`;
 }
 const pearlTotal = () => ISLANDS.reduce((sum,_,i)=>sum+countOf(S.pearls?.[i]),0);
-const islandScene = level => Island.art(level,Island.available(S.decor,pearlTotal()));
+const islandScene = level => Island.art(level,Island.available(S.decor,pearlTotal()),equippedFlag());
 function decorPrompt() {
   const count=pearlTotal(), next=Island.decor.find(d=>d.need>count);
   return `<button id="decorate" class="card spread">
@@ -223,7 +297,7 @@ function editIsland(level) {
   const $=s=>dialog.querySelector(s);
   const update=()=>{
     const shown=preview ? {...draft,[zone]:preview.id} : draft;
-    $('.decor-preview').innerHTML=Island.art(level,shown)+pinnedStamp();
+    $('.decor-preview').innerHTML=Island.art(level,shown,equippedFlag())+pinnedStamp();
     dialog.querySelectorAll('[data-zone]').forEach(b=>b.setAttribute('aria-pressed',String(zone===b.dataset.zone)));
     dialog.querySelectorAll('[data-item]').forEach(b=>b.setAttribute('aria-pressed',String((shown[zone]||'')===b.dataset.item)));
     $('#decor-save').disabled=!!preview;
@@ -414,6 +488,7 @@ function applyServer(st, owner) {
   const mode = S.mode;
   SERVER_KEYS.forEach(k => { if (k in st) S[k] = st[k] ?? fresh()[k]; });
   S.log = {...local, ...log};
+  restoreFlags();
   // pz_snapshot은 최근 400일만 반환한다. 기기 전용 풀이는 보상에 더하지 않는다.
   S.plays = Math.max(S.plays, Object.keys(S.log).length);
   if (S.modeDirty || view === 'play' || S.pending.length) S.mode = mode;
@@ -615,7 +690,14 @@ const tabsNav = cur => `<nav class="tabs" aria-label="주 메뉴">
   <button data-go="island" ${cur === 'island' ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 20Q12 12 22 20ZM11 16Q14 10 11 6M4 9Q5 3 11 6Q7 0 5 4M11 6Q17 1 20 7Q15 5 11 6Q17 6 16 11"/></svg>내 섬</button>
   <button data-go="rewards" ${cur === 'rewards' ? 'aria-current="page"' : ''}>${ICON.gift}보상함</button>
   <button data-go="ranking" ${cur === 'ranking' ? 'aria-current="page"' : ''}>${ICON.rank}랭킹</button></nav>`;
-const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+const bindNav = () => app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
+  go(b.dataset.go);
+  if (b.dataset.findFlag) {
+    const flag=app.querySelector(`[data-flag="${b.dataset.findFlag}"]`);
+    flag?.focus({preventScroll:true});
+    flag?.scrollIntoView({block:'center'});
+  }
+});
 function go(v) {
   if (me?.closing) return;
   if (playing) {
@@ -761,6 +843,7 @@ function renderHome() {
   ${paused && !resumeToday ? '<div class="pad" style="margin-top:16px"><button class="btn mint" style="width:100%" id="continuePuzzle">이어서 풀기 · '+esc(paused.label)+'</button></div>' : ''}
   <div class="pad" style="margin-top:12px">${inviteButton()}</div>
   <div class="pad" style="margin-top:16px">${missionCard(t)}</div>
+  <div class="pad quest-home">${weeklyCard(t,true)}</div>
   <div class="pad" style="margin-top:16px">${islandCard()}</div>
   ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
@@ -2021,6 +2104,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     S.stars += stars; S.isle[idx] += stars; S.plays++;
     S.lastDaily={day:t,mode,score:res.score};
     S.log[t] = { i: idx, stars, score: res.score };
+    awardWeekly(t);
     keepStamp(idx,3);
     if (S.shells) delete S.shells[t];
     adaptDaily(t, mode, res.marks);
@@ -2049,7 +2133,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
     ${real && S.plays === 1 ? islandCard(true) : ''}
     ${real && t===today() ? `${currentInvite()?.mode===mode ? `<section class="card invite-card"><b>${compareInvite(invite.score,res.score)}</b></section>` : ''}${inviteButton()}` : ''}
-    ${real ? missionCard(t) + shellCollection(t) : ''}
+    ${real ? missionCard(t) + weeklyCard(t,true) + shellCollection(t) : ''}
     ${real && S.adaptive ? `<section class="card"><b>맞춤 난이도</b><p class="note" style="margin:6px 0 0">${esc(adaptiveNote())}</p></section>` : ''}
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
@@ -2088,7 +2172,7 @@ function renderRewards() {
     <p class="note">코인은 퍼즐로만 모을 수 있어요. 결제로 점수나 순위를 살 수 없어요.</p>
     <p class="note">${S.age?.band === 'child' ? '어린이 보호 모드: 광고가 나오지 않아요.' : isPlus() ? '플러스 이용 중에는 광고가 나오지 않아요.' : '광고는 직접 누를 때만 나와요.'}</p></div>`;
   app.innerHTML = `<div class="top"><div><h1 style="margin:0;font-size:28px">보상함</h1></div><div class="row"><span class="pill">별 ${S.stars}</span><span class="pill">${ICON.coin}${S.coins}</span></div></div>
-    <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${tab === 'shop' ? '' : shellCollection()}${body}
+    <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${tab === 'shop' ? '' : weeklyCard() + shellCollection()}${body}
     ${helpLinks()}</div>
     ${tabsNav('rewards')}`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
@@ -2280,6 +2364,7 @@ function renderIsland(selected) {
     ${p.days<7 ? `<section class="card stack"><div class="spread"><h2>첫 7일의 여정</h2><b class="count">${p.days} / 7일</b></div>
       ${firstWeek(p.days)}<p class="detail">1일에 작은 무인도, 3일에 야자수, 7일에 오두막이 생겨요. 연속으로 풀지 않아도 돼요.</p></section>` : ''}
     ${S.log[today()] ? '<p class="note">오늘의 성장을 마쳤어요. 내일 또 만나요!</p>' : '<button class="btn main" id="grow">오늘의 섬 풀기</button>'}
+    ${flagShelf()}
     ${stampBook()}
     <div><div class="spread"><h2>섬 성장 기록</h2><b class="count">누적 ${p.days}일</b></div>
       ${progressBar(p)}<p class="detail">오늘의 섬을 끝내면 하루씩 쌓여요. 쉬어도 섬은 그대로예요. 아래 단계를 눌러 모습을 살펴보세요.</p></div>
@@ -2288,6 +2373,15 @@ function renderIsland(selected) {
     ${plusBanner()}</div>${tabsNav('island')}`;
   bindNav();
   app.querySelector('#decorate').onclick = () => editIsland(level);
+  app.querySelectorAll('[data-flag]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.flag;
+    if (!Island.flags.some(f=>f.id===id) || !flagCount(id)) return;
+    const previous=S.flag;
+    if (S.flag===id) delete S.flag; else S.flag=id;
+    if (!save()) {S.flag=previous;return;}
+    renderIsland(level);
+    app.querySelector('.isle-picture').scrollIntoView?.({block:'nearest'});
+  });
   app.querySelectorAll('[data-stamp]').forEach(b => b.onclick = () => {
     const i=Number(b.dataset.stamp);
     if (!ISLANDS[i] || !stampLevel(i)) return;
@@ -2595,6 +2689,7 @@ function renderRanking() {
   bindNav();
 }
 
+if (restoreFlags()) save();
 invite = readDailyInvite(location.search);
 duel = readDuel();
 // 달력 날짜로 다음 자정을 계산한다. 백그라운드에서 멈춘 타이머는 복귀 때 다시 잡는다.
