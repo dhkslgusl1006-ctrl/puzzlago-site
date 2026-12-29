@@ -268,7 +268,7 @@ function missionCard(day) {
     <div class="mission-body"><ol>${tasks.map((task,k)=>`<li class="${tier>k?'earned':''}"><span>${tier>k?'✓':k+1}</span>${task}<small>${stampNames[k+1]}</small></li>`).join('')}</ol>
     ${stampArt(i,tier,found)}</div>
     ${found?`<div class="pearl-find"><i class="pearl"></i> 조개에서 진주를 발견했어요!${unlocked?`<br>‘${unlocked.name}’ 장식이 열렸어요.`:''}</div>`:''}
-    <p>${tier ? ISLANDS[i].short+' '+stampNames[tier]+' 우표 달성! 내 섬에 장식해 보세요.' : '힌트를 써도 괜찮아요. 미션마다 우표 색이 바뀌어요.'}</p>
+    <p>${tier===3 ? ISLANDS[i].short+' '+stampNames[tier]+' 우표 달성! 내 섬에서 확인해 보세요.' : '다음 보상 · '+stampNames[tier+1]+' 우표<br>힌트를 써도 조개와 우표를 받을 수 있어요.'}</p>
     ${tier ? '<button class="btn line" data-go="island">내 섬에서 우표 보기</button>':''}
   </section>`;
 }
@@ -1052,10 +1052,10 @@ function startPlay(idx, archiveDay = null, bonus = false, challenge = null) {
   app.innerHTML = `
   <div class="top"><button class="iconbtn" id="back" aria-label="${bonus?'플러스로':archiveDay?'보관함으로':'홈으로'}">${ICON.back}</button>
     <div style="text-align:center"><div style="font-size:12px;color:var(--muted)">${bonus?'특별 섬':isl.day+'요일'} · ${MODES.find(m => m.id === mode).name} 모드 · ${challenge ? '친구 도전 연습' : bonus ? '보너스' : archiveDay ? archiveDay.slice(5)+' 다시 풀기' : real ? '오늘은 모두 같은 문제' : `${level + 1}단계 · 연습`}</div><div class="jua" style="font-size:20px">${isl.name}</div></div>
-    <button id="hint" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
+    <button id="hint" aria-label="무료 단서 보기 · 1, 2단계는 감점 없음" class="pill" style="min-height:44px;background:var(--orange);border-radius:12px">${ICON.bulb}<span id="hintLbl"></span></button></div>
   ${limit ? `<div class="note" id="clock" aria-live="off" style="margin-top:-4px"></div>` : ''}
   <div id="stage" class="pad" style="display:flex;flex-direction:column;gap:12px;padding-bottom:28px"></div>`;
-  app.querySelector('#hintLbl').textContent = '단계 힌트';
+  app.querySelector('#hintLbl').textContent = '무료 단서';
   if (limit) {
     const draw = () => { const c = app.querySelector('#clock'); if (c) c.textContent = left > 0 ? `시간 보너스 ${Math.min(left, 60)}점 · 남은 시간 ${Math.floor(left / 60)}:${pad2(left % 60)}` : '시간 보너스가 끝났어요. 천천히 풀어도 괜찮아요'; };
     draw(); timer = setInterval(() => { left = Math.max(0, left - 1); draw(); if (left % 5 === 0) checkpoint(); if (!left) clearInterval(timer); }, 1000);
@@ -1167,26 +1167,60 @@ const starsOf = (score, mode) => score >= (mode === 'sprout' ? 90 : 130) ? 3 : s
 function keypad(ctx, answer, check, label, stats) {
   const len = answer.length;
   let code = '';
+  let selected = -1, rejected = '';
   const box = document.createElement('div');
   box.innerHTML = `<div class="row" id="slots" style="justify-content:center"></div><div class="msg info" id="kmsg" aria-live="polite"></div>
     <div class="grid g5" style="margin-top:10px">${'1234567890'.split('').map(n => `<button class="key" data-k="${n}">${n}</button>`).join('')}</div>
     <div class="grid" style="grid-template-columns:1fr 2fr;margin-top:10px"><button class="btn line" id="kdel">지우기</button><button class="btn main" id="kok">${label}</button></div>`;
   ctx.el.appendChild(box);
   const slots = box.querySelector('#slots'), msg = box.querySelector('#kmsg');
-  const draw = ok => { slots.innerHTML = Array.from({ length: len }, (_, i) => `<div class="slot ${ok ? 'ok' : code[i] ? 'fill' : i === code.length ? 'on' : ''}">${esc(code[i] || '')}</div>`).join(''); };
+  const confirm = box.querySelector('#kok');
+  const draw = ok => {
+    const cursor = selected < 0 ? code.length : selected;
+    slots.innerHTML = Array.from({ length: len }, (_, i) =>
+      `<button type="button" class="slot ${ok ? 'ok' : i === cursor ? 'on' : code[i] ? 'fill' : ''}"
+        aria-label="${i+1}번째 칸, ${code[i] || '비어 있음'}" aria-pressed="${i===selected}"
+        ${ok || !code[i] ? 'disabled' : ''}>${esc(code[i] || '')}</button>`).join('');
+    confirm.disabled = !!ok || (!!rejected && rejected === code);
+    slots.querySelectorAll('.slot').forEach((slot,i) => slot.onclick = () => {
+      selected = selected === i ? -1 : i;
+      draw();
+      slots.querySelectorAll('.slot')[i].focus({preventScroll:true});
+    });
+  };
   const say = (t, c) => { msg.textContent = t; msg.className = 'msg ' + c; };
   draw();
-  box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (code.length < len) { code += b.dataset.k; say('', 'info'); draw(); } });
-  box.querySelector('#kdel').onclick = () => { code = code.slice(0, -1); draw(); };
+  box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const i = selected < 0 ? code.length : selected;
+    if (i >= len) return say('바꿀 숫자 칸을 눌러 주세요', 'info');
+    code = code.slice(0,i) + b.dataset.k + code.slice(i+1);
+    selected = code === rejected ? i : -1;
+    say(selected < 0 ? '' : '이미 시도한 답이에요. 다른 숫자로 바꿔 보세요', 'info');
+    draw();
+  });
+  box.querySelector('#kdel').onclick = () => {
+    const i = selected < 0 ? code.length-1 : selected;
+    code = code.slice(0,i) + code.slice(i+1);
+    selected = -1;
+    say('', 'info'); draw();
+  };
   box.querySelector('#kok').onclick = () => {
     if (code.length < len) return say(`숫자 ${len}개를 모두 넣어 주세요`, 'bad');
     const r = check(code);
     if (r === true) { draw(true); say('정답이에요!', 'good'); box.querySelectorAll('button').forEach(b => b.disabled = true); }
-    else { say(r || '틀렸어요. 다시 생각해 볼까요?', 'bad'); code = ''; draw(); }
+    else {
+      rejected = code;
+      selected = len === 1 ? 0 : -1;
+      say(len === 1 ? r : ctx.isRun ? '바꿀 칸을 누르고 다시 입력하세요' : '바꿀 칸을 누르세요 · 막히면 무료 단서', 'bad');
+      draw();
+    }
   };
-  const d = trackPuzzle(ctx, () => ({code,...stats()}));
+  const d = trackPuzzle(ctx, () => ({code,selected,rejected,...stats()}));
   if (typeof d.code === 'string' && /^\d*$/.test(d.code) && d.code.length <= len) {
-    code = d.code; draw();
+    code = d.code;
+    if (Number.isInteger(d.selected) && d.selected >= 0 && d.selected < code.length) selected = d.selected;
+    if (typeof d.rejected === 'string' && d.rejected.length === len && /^\d+$/.test(d.rejected) && d.rejected !== answer) rejected = d.rejected;
+    draw();
     if (d.solved && !ctx.isRun && code.length === len && code === answer) box.querySelector('#kok').onclick();
   }
   return { say };
@@ -1398,7 +1432,8 @@ MOD.jamo = (ctx, mini) => {
   $('#ok').onclick = () => {
     const txt = compose(seq.map(k => tiles[k].j));
     if (txt === P.w) { solved = true; host.querySelectorAll('button').forEach(b => b.disabled = true); say(`정답! ${P.w}`, 'good'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: P.w.length + '글자 낱말' })); }
-    else { wrong++; if (seq.length >= ans.length) ctx.onWrong?.(); say(seq.length < ans.length ? '블록이 더 필요해요' : '아직 아니에요. 순서를 바꿔 볼까요?', 'bad'); }
+    else if (seq.length < ans.length) say(`블록 ${ans.length-seq.length}개를 더 넣어 주세요. 감점은 없어요`, 'info');
+    else { wrong++; ctx.onWrong?.(); say('아직 아니에요. 순서를 바꿔 볼까요?', 'bad'); }
   };
   ctx.setHint(() => {
     const diff = ans.findIndex((j, i) => tiles[seq[i]]?.j !== j), need = diff < 0 ? ans.length : diff;
