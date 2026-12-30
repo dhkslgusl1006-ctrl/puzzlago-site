@@ -1,6 +1,23 @@
 .demo-badge{background:var(--teal2);color:white;font-size:12px;text-align:center;padding:6px}
 .demo-badge a{color:#ffda86}
 nav.tabs{grid-template-columns:repeat(4,1fr)}
+.solution{padding:10px 14px;background:var(--mintbg);white-space:pre-line;font-size:14px;line-height:1.5;word-break:keep-all}
+.solution>div{color:var(--teal2);font-weight:700;margin-bottom:4px}
+.balance-label{display:grid;justify-items:center;flex-shrink:0}
+.balance-label small{font-size:12px;color:var(--teal2);line-height:1.1}
+.retry-guide[hidden]{display:none}
+.retry-guide{margin-top:10px;width:100%;min-height:44px}
+.result-heading{text-align:center;padding-top:16px}
+.result-growth,.next-island{display:flex;align-items:center;gap:12px;text-align:left;font-size:14px;line-height:1.55;word-break:keep-all}
+.result-growth{background:var(--mintbg);padding:10px}
+.result-growth .seascape{width:30%;height:72px;border-radius:12px}
+.result-growth span{flex:1}
+.next-island{padding:4px 10px}
+.next-island b{color:var(--teal2);font-size:16px}
+.result-actions .btn{padding:0 4px}
+.result-details summary,.web-install{display:list-item;cursor:pointer;font-weight:700;padding:14px 4px;color:var(--teal2);border-bottom:1px solid var(--sand)}
+.web-install{display:block;text-align:center;font-size:14px}
+.result-details .stack{display:grid;gap:12px;margin-top:12px;grid-template-columns:minmax(0,1fr)}
 .home-menu{margin-top:16px}
 #app:has(.home-menu) .hero .jua{word-break:keep-all;text-wrap:balance}
 #app:has(.home-menu) .top .pill{white-space:nowrap}

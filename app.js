@@ -1058,6 +1058,10 @@ function playInvite(target) {
   finally { restoring=null; }
   start();
 }
+function webInstallLink() {
+  return window.Capacitor?.isNativePlatform?.() ? '' :
+    '<a class="web-install" href="install.html">홈 화면에 퍼즐라고 추가하기</a>';
+}
 function inviteResult(target,res) {
   view='result';
   app.innerHTML=header('친구 도전 완료')+`<div class="voyage">
@@ -1066,6 +1070,7 @@ function inviteResult(target,res) {
       <p>${compareInvite(target.score,res.score)}</p></section>
     <p class="detail">친구 도전 연습을 마쳤어요. 오늘의 퍼즐 기록과 보상은 그대로예요.</p>
     ${target.day===today()?inviteButton():''}
+    ${webInstallLink()}
     <button data-go="home" class="btn main">홈으로</button></div>`;
   bindInviteSender(target.day,target.mode,res.score);
   bindNav(); window.scrollTo(0,0);
@@ -1214,6 +1219,12 @@ function keypad(ctx, answer, check, label, stats) {
   ctx.el.appendChild(box);
   const slots = box.querySelector('#slots'), msg = box.querySelector('#kmsg');
   const confirm = box.querySelector('#kok');
+  const retryHint = document.createElement('button');
+  retryHint.className = 'btn line retry-guide';
+  retryHint.textContent = '무료로 풀이 방향 보기';
+  retryHint.hidden = true;
+  retryHint.onclick = () => app.querySelector('#hint')?.click();
+  box.appendChild(retryHint);
   const draw = ok => {
     const cursor = selected < 0 ? code.length : selected;
     slots.innerHTML = Array.from({ length: len }, (_, i) =>
@@ -1246,17 +1257,24 @@ function keypad(ctx, answer, check, label, stats) {
   box.querySelector('#kok').onclick = () => {
     if (code.length < len) return say(`숫자 ${len}개를 모두 넣어 주세요`, 'bad');
     const r = check(code);
-    if (r === true) { draw(true); say('정답이에요!', 'good'); box.querySelectorAll('button').forEach(b => b.disabled = true); }
+    if (r === true) {
+      draw(true);
+      box.remove();
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+    }
     else {
       rejected = code;
-      selected = len === 1 ? 0 : -1;
-      say(len === 1 ? r : ctx.isRun ? '바꿀 칸을 누르고 다시 입력하세요' : '바꿀 칸을 누르세요 · 막히면 무료 단서', 'bad');
+      selected = -1;
+      if (len === 1 || stats().wrong >= 2) code = '';
+      retryHint.hidden = ctx.isRun || !(stats().wrong >= 2);
+      say(!code ? '다른 답을 넣어 보세요' : '바꿀 숫자 칸을 눌러 주세요', 'bad');
       draw();
     }
   };
   const d = trackPuzzle(ctx, () => ({code,selected,rejected,...stats()}));
   if (typeof d.code === 'string' && /^\d*$/.test(d.code) && d.code.length <= len) {
     code = d.code;
+    retryHint.hidden = ctx.isRun || !(d.wrong >= 2);
     if (Number.isInteger(d.selected) && d.selected >= 0 && d.selected < code.length) selected = d.selected;
     if (typeof d.rejected === 'string' && d.rejected.length === len && /^\d+$/.test(d.rejected) && d.rejected !== answer) rejected = d.rejected;
     draw();
@@ -1511,7 +1529,7 @@ const freshGen = (ctx, make, kind) => {
   return x;
 };
 const genKey = window.PZ_GEN.genId;
-const ruleCard = (title, text) => `<section class="card" style="padding:10px 16px;background:var(--mintbg)"><div style="font-size:12px;color:var(--muted)">${title}</div><b style="font-size:15px">${esc(text)}</b></section>`;
+const ruleCard = (title, text) => `<section class="card solution" role="status"><div>${title}</div><b>${esc(text)}</b></section>`;
 const appendRule = (host, title, text) => host.insertAdjacentHTML('beforeend', ruleCard(title, text));
 const triangle = (v, mid) => `<svg viewBox="0 0 150 128" style="width:100%;max-width:150px" role="img" aria-label="위 ${v[0]}, 왼쪽 ${v[1]}, 오른쪽 ${v[2]}, 가운데 ${mid}"><polygon points="75,20 20,110 130,110" fill="${mid === '?' ? '#F2A23A' : '#7FC8D0'}" stroke="#12363D" stroke-width="2.4" stroke-linejoin="round"/>
   ${[[75, 18], [20, 108], [130, 108]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="16" fill="#FFFEF9" stroke="#12363D" stroke-width="2.4"/><text x="${x}" y="${y + 7}" text-anchor="middle" font-family="Jua" font-size="20" fill="#12363D">${v[i]}</text>`).join('')}
@@ -1557,7 +1575,7 @@ MOD.cipher = (ctx, mini) => {
   ctx.el.appendChild(host);
   let wrong = countOf(restoring?.state.wrong), hints = countOf(restoring?.state.hints), solved = false;
   const kp = keypad(ctx, code, c => {
-    if (c === code) { solved = true; host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
+    if (c === code) { solved = true; host.querySelectorAll('.q').forEach((q, i) => q.textContent = code[i]); appendRule(host,'정답 · '+code,'각 수에서 도형의 꼭짓점 수를 빼면 암호가 돼요.'); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `암호 ${n}자리` })); return true; }
     wrong++; ctx.onWrong?.(); return '틀렸어요. 꼭짓점 수를 다시 세어 볼까요?';
   }, '자물쇠 열기', () => ({wrong,hints,solved}));
   if (!solved) host.querySelectorAll('.q').forEach((q,i) => { if (i < hints) q.textContent = code[i]; });
@@ -1575,6 +1593,30 @@ const FRUIT = {
   melon: { n: '수박', svg: '<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h20a10 10 0 0 1-20 0z" fill="#2E9E6A"/><path d="M4 10h16a8 8 0 0 1-16 0z" fill="#F0705A"/></svg>' }
 };
 const FRUITS = ['apple', 'banana', 'melon'];
+// 각 저울을 몇 배씩 더하고 빼야 질문에 나온 과일만 남는지 구한다.
+function scaleSteps({M, w, ask, eqs, q, ans}) {
+  if (!M) {
+    const count = eqs[0][0][0][1];
+    return `① 사과 ${count}개의 무게를 똑같이 나눠요.\n② ${count*ans} ÷ ${count} = ${ans}kg`;
+  }
+  const {det} = window.PZ_GEN;
+  const divisor = det(M);
+  const factors = M.map((_,i) => det(M.map((row,j) =>
+    i === j ? row.map((_,k) => Number(ask.includes(k))) : row)));
+  const gcd = (a,b) => b ? gcd(b,a%b) : Math.abs(a);
+  const unit = factors.reduce(gcd,divisor);
+  const counts = factors.map(x => x*Math.sign(divisor)/unit);
+  const copies = Math.abs(divisor)/unit;
+  const terms = counts.map((n,i) => ({
+    n, label:`${i+1}번${Math.abs(n)>1?'×'+Math.abs(n):''}`,
+    value:n*M[i].reduce((sum,c,k)=>sum+c*w[k],0)
+  })).filter(x=>x.n).sort((a,b)=>b.n-a.n);
+  const formula = terms.map(({label,n},i)=>(n<0?' − ':i?' + ':'')+label).join('');
+  const sum = terms.map(({value},i)=>value<0?' − '+(-value):(i?' + ':'')+value).join('');
+  const total = copies*ans;
+  return `① ${formula} → ${q}${copies>1?'의 '+copies+'배':'만 남아요'}\n② ${sum} = ${total}kg` +
+    (copies>1?`\n③ ${total} ÷ ${copies} = ${ans}kg`:'');
+}
 const side = items => items.map(([f, c]) => f === 'kg' ? `<span>${c}kg</span>` : `<span class="row" style="gap:2px;align-items:center" role="img" aria-label="${FRUIT[f].n} ${c}개">${Array.from({ length: c }, () => FRUIT[f].svg).join('')}</span>`).join('<span>+</span>');
 MOD.scale = (ctx, mini) => {
   const t = ctx.t || 0;
@@ -1593,11 +1635,17 @@ MOD.scale = (ctx, mini) => {
   ctx.answer = `${ans}kg`;
   const host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   host.innerHTML = `<section class="hero" style="padding:12px 16px;border-radius:16px"><div style="font-size:12px;opacity:.85">${P.eqs.length > 1 ? '저울이 모두 평평해요. 같은 과일은 무게가 같아요' : '저울이 평평해요'}</div><div class="jua" style="font-size:20px">${one}는 몇 kg일까요?</div></section>
-    ${P.eqs.map(([l, r]) => `<div class="eq">${side(l)}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg>${side(r)}</div>`).join('')}`;
+    ${P.eqs.map(([l, r],i) => `<div class="eq">${side(l)}<span class="balance-label">${P.eqs.length>1?`<small>${i+1}번</small>`:''}<svg width="36" height="24" viewBox="0 0 36 24" aria-label="같아요" role="img"><path d="M18 2v18M4 6h28M2 14l4-8 4 8zM26 14l4-8 4 8zM10 22h16" stroke="#12363D" stroke-width="1.8" fill="none"/></svg></span>${side(r)}</div>`).join('')}`;
   ctx.el.appendChild(host);
   let wrong = countOf(restoring?.state.wrong), hints = countOf(restoring?.state.hints), solved = false;
   const kp = keypad(ctx, String(ans), c => {
-    if (+c === ans) { solved = true; if (P.rule) appendRule(host, '과일의 무게', P.rule); const r = scoreOf(ctx, wrong, hints); doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `${one} = ?kg` })); return true; }
+    if (+c === ans) {
+      solved = true;
+      appendRule(host, `정답 · ${one} = ${ans}kg`, scaleSteps(P));
+      const r = scoreOf(ctx, wrong, hints);
+      doneButton(ctx, ctx.nextLabel || (mini ? '다음 칸으로' : '결과 보기'), () => ctx.done({ ...r, share: `${one} = ?kg` }));
+      return true;
+    }
     wrong++; ctx.onWrong?.(); return '저울이 기울었어요. 식을 다시 볼까요?';
   }, '무게 확인', () => ({wrong,hints,solved}));
   if (restoring?.state.message == null) kp.say(`${String(ans).length}자리 숫자예요`, 'info');
@@ -1785,9 +1833,14 @@ function readDailyInvite(search) {
   return {day:m[1], mode:DUEL_MODE[m[2]], score:m[3]===undefined ? null : Number(m[3])};
 }
 const currentInvite = () => invite?.day === today() ? invite : null;
+const validShareScore = score => Number.isInteger(score) && score>=0 && score<=1000;
+function dailyLink(day,mode,score) {
+  const withScore = validShareScore(score);
+  return SITE+'?daily='+day+'-'+mode[0]+(withScore ? '-'+score : '');
+}
 function dailyMessage(day,mode,score) {
-  const withScore = Number.isInteger(score) && score>=0 && score<=1000;
-  const url = SITE+'?daily='+day+'-'+mode[0]+(withScore ? '-'+score : '');
+  const url = dailyLink(day,mode,score);
+  const withScore = validShareScore(score);
   return `퍼즐라고 · ${ISLANDS[weekIdx(day)].name} 도전장\n${modeName(mode)} 모드${withScore ? '에서 '+score+'점을 받았어요. 기록에 도전해 볼래요?' : '에서 오늘의 퍼즐을 같이 풀어 볼래요?'}\n${day} 23:59까지\n${url}`;
 }
 function inviteButton() {
@@ -1874,6 +1927,36 @@ function bindInvitation() {
   };
 }
 
+// 결과 이미지는 기기에서만 만든다. 입력값, 닉네임, 문항은 포함하지 않는다.
+function downloadResult(day, island, score, stars, real) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1080;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#f6efdf';
+  g.fillRect(0,0,1080,1080);
+  g.fillStyle = '#105c66';
+  g.beginPath();
+  if (g.roundRect) g.roundRect(54,54,972,972,56);
+  else g.rect(54,54,972,972);
+  g.fill();
+  const line = (text,y,px,color='#fff') => {
+    g.fillStyle = color;
+    g.font = `bold ${px}px sans-serif`;
+    g.textAlign = 'center';
+    g.fillText(text,540,y,860);
+  };
+  line('퍼즐라고   /   PUZZLAGO',170,46,'#a8efdf');
+  line(day+'  ·  '+(real?'오늘의 퍼즐':'연습'),292,40);
+  line(island,410,80);
+  line('★'.repeat(stars)+'☆'.repeat(3-stars),560,108,'#ffca67');
+  line(score+'점',740,146);
+  line('함께 풀어 볼까요?',874,48);
+  line('puzzlago.com',956,42,'#a8efdf');
+  const link = document.createElement('a');
+  link.download = 'puzzlago-'+day+'.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+}
 async function sendText(text) {
   const cap = window.Capacitor, native = cap?.isNativePlatform?.() && cap.Plugins?.Share;
   try {
@@ -2166,6 +2249,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
   if (real && S.log[day]) return go('home');
   view = 'result';
   const stars = starsOf(res.score, mode), t = day, isl = ISLANDS[idx];
+  const before = Island.progress(S);
   S.lv = (S.lv || fresh().lv).slice(); S.lv[idx] = levelOf(idx) + 1; S.golden += res.golden || 0; if (real) delete S.course; else save();
   let coins = 0, notes = [];
   if (real) {
@@ -2177,6 +2261,7 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     S.lastDone = t; S.best = Math.max(S.best, S.streak);
     S.stars += stars; S.isle[idx] += stars; S.plays++;
     S.lastDaily={day:t,mode,score:res.score};
+    if (Array.isArray(res.marks)) S.lastDaily.marks=res.marks.slice(0,5);
     S.log[t] = { i: idx, stars, score: res.score };
     awardWeekly(t);
     keepStamp(idx,3);
@@ -2198,32 +2283,46 @@ function finish(idx, real, res, day = today(), mode = S.mode) {
     if (me) flushPending();
   }
   // 🟩 한 번에 맞힘, 🟨 힌트나 오답이 있었지만 맞힘. 정답은 담지 않아요
-  const share = `퍼즐라고 ${isl.name}(${modeName(mode)} 모드) ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks && idx < 6 ? '폭풍의 눈 통과 ' : ''}${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${SITE}`;
+  const shareText = () => `퍼즐라고 ${isl.name}(${modeName(mode)} 모드) ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${res.marks ? res.marks.map(x => x ? '🟩' : '🟨').join('') + ' ' : ''}${res.score}점${liveStreak() > 1 ? ` · 연속 ${liveStreak()}일` : ''}\n${real && t===today() ? t+' 23:59까지 도전하기\n'+dailyLink(t,mode,res.score) : SITE}`;
+  const share = shareText();
+  const after = Island.progress(S);
+  const nextDay = addDays(t,1);
+  const nextIsland = ISLANDS[weekIdx(nextDay)];
   app.innerHTML = `
-  <div class="pad" style="text-align:center;padding-top:32px"><span class="emblem" style="margin:0 auto 12px">${emblem(idx)}</span><div class="eyebrow">${isl.day}요일 ${isl.name} ${!real ? '연습 완료' : idx < 6 ? '폭풍의 눈 통과' : '완료'}</div>
+  <div class="pad result-heading"><div class="eyebrow">${isl.day}요일 ${isl.name} ${!real ? '연습 완료' : idx < 6 ? '폭풍의 눈 통과' : '완료'}</div>
     <h1 style="margin:4px 0 0;font-size:32px">${stars === 3 ? '훌륭해요!' : stars === 2 ? '잘했어요!' : '끝까지 해냈어요!'}</h1>
     <div class="row" style="justify-content:center;margin-top:12px" role="img" aria-label="별 3개 중 ${stars}개">${[0, 1, 2].map(k => ICON.star(k === 1 ? 64 : 52, k < stars)).join('')}</div>
     <div class="jua" style="font-size:56px;line-height:1.1;color:var(--teal2)">${res.score}<span style="font-size:24px">점</span></div></div>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
-    ${real && S.plays === 1 ? islandCard(true) : ''}
+    ${real ? `<button class="card result-growth" data-go="island">
+      ${islandScene(after.level)}
+      <span>${before.name!==after.name ? esc(before.name)+' → '+esc(after.name) : esc(after.name)}<br>
+      <b>누적 ${before.days}일 → ${after.days}일</b> · +${coins}코인</span> ›</button>
+      <div class="next-island">${emblem(weekIdx(nextDay),34)}<span><b>${nextDay===today()?'오늘':'내일'}은 ${nextIsland.name}</b><br>${nextIsland.title}</span></div>` : ''}
+    <div class="grid g2 result-actions"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
     ${real && t===today() ? `${currentInvite()?.mode===mode ? `<section class="card invite-card"><b>${compareInvite(invite.score,res.score)}</b></section>` : ''}${inviteButton()}` : ''}
+    ${webInstallLink()}
+    <details class="result-details"><summary>${real?'미션과 보상':'연습 점수'} 자세히 보기</summary><div class="stack">
     ${real ? missionCard(t) + weeklyCard(t,true) + shellCollection(t) : ''}
     ${real && S.adaptive ? `<section class="card"><b>맞춤 난이도</b><p class="note" style="margin:6px 0 0">${esc(adaptiveNote())}</p></section>` : ''}
     <section class="card list" style="padding:2px 16px">${res.lines.map(([l, v]) => `<div style="justify-content:space-between;font-size:14px;padding:9px 0"><span>${esc(l)}</span><b>${v > 0 ? '+' : ''}${v}점</b></div>`).join('')}</section>
     ${real ? `<section class="grid g2"><div class="hero" style="border-radius:16px;padding:14px"><div style="font-size:12px">받은 코인</div><div class="jua" style="font-size:28px">+${coins}</div><div style="font-size:11.5px">완료 10 + 별 ${stars}개 ${stars * 5}</div></div>
       <div class="card" style="border:2px solid var(--orange2)"><div style="font-size:12px;color:var(--muted)">연속 출석</div><div class="jua" style="font-size:28px">${ICON.flame} ${S.streak}일</div><div style="font-size:11.5px;color:var(--muted)">${t === today() ? '내일' : '오늘 퍼즐도'} ${t === today() ? '오면' : '풀면'} ${S.streak + 1}일</div></div></section>`
       : `<section class="card note" style="text-align:left">연습 기록이라 보상은 없어요. 오늘의 섬을 처음 끝내면 별과 코인을 받아요.</section>`}
-    ${real && S.plays !== 1 ? islandCard(true) : ''}
+    ${real ? islandCard(true) : ''}
     ${notes.map(n => `<section class="card" style="background:var(--mintbg);font-weight:700;font-size:14px">${esc(n)}</section>`).join('')}
     <section class="card"><div style="font-size:12px;color:var(--muted)">${real ? '친구도 오늘 같은 문제를 풀어요. 결과를 보내 겨뤄 보세요 (정답은 숨겨져요)' : '친구에게 보낼 결과 (정답은 숨겨져요)'}</div><pre style="margin:6px 0 0;font:500 15px/1.5 'Noto Sans KR';white-space:pre-wrap">${esc(share)}</pre></section>
-    <div class="grid g2"><button class="btn main" id="share">${canShare() ? '결과 보내기' : '결과 복사하기'}</button><button class="btn line" data-go="home">홈으로</button></div>
+    ${window.Capacitor?.isNativePlatform?.()?'':'<button class="btn line" id="resultImage">정답 없는 결과 이미지 저장</button>'}
+    </div></details>
     ${feedbackButton()}
-    ${runCard('더 풀고 싶다면')}
+    <details class="result-details"><summary>더 풀고 싶다면</summary>${runCard('이어서 도전')}</details>
     ${real ? saveCard('오늘 기록, 잃어버리지 않게 저장할까요?') : ''}
     <button class="btn line" data-go="rewards">보상함 보기</button>
     ${plusBanner('놓친 섬도 다시 풀고 싶다면', '퍼즐라고 플러스로 지난 섬 다시 풀기')}<div style="height:16px"></div></div>`;
   bindLogin();
-  app.querySelector('#share').onclick = () => sendText(share);
+  app.querySelector('#share').onclick = () => sendText(shareText());
+  const imageButton = app.querySelector('#resultImage');
+  if (imageButton) imageButton.onclick = () => downloadResult(t,isl.name,res.score,stars,real);
   if (real && t===today()) bindInviteSender(t,mode,res.score);
   bindNav();
   window.scrollTo(0, 0);
@@ -2507,11 +2606,16 @@ function weekReport(sample = false) {
   const max = Math.max(1,...records.map(r=>r.score));
   const best = dates.find(d=>log[d]?.score===max);
   const prev = dates.filter(d=>log[addDays(d,-7)]).length;
+  const last = sample ? {day:dates[6],marks:[true,false,true]} : S.lastDaily;
+  const review = Array.isArray(last?.marks) && dates.includes(last.day) &&
+    (sample || log[last.day]?.score === last.score) ? last.marks.flatMap((ok,i)=>
+      ok ? [] : [last.marks.length===5 ? ['자모','암호','저울','초성','이모지'][i] : (i+1)+'번째 문제']) : [];
   return `<section class="card stack"><div class="spread"><h2>${sample?'리포트 예시':'최근 7일 리포트'}</h2><b class="count">${records.length}일 완료</b></div>
     <p class="detail">${sample?'가상 점수로 만든 예시예요.':dates[0].slice(5).replace('-','.')+' ~ '+dates[6].slice(5).replace('-','.')+' · 오늘 포함'}</p>
     <div class="report">${dates.map(d=>`<span>${log[d]?.score??'–'}<i class="${log[d]?'':'empty'}" style="height:${Math.max(4,(log[d]?.score||0)*50/max)}px"></i>${ISLANDS[weekIdx(d)].day}</span>`).join('')}</div>
     <p class="detail">${records.length?'평균 '+avg+'점 · 별 '+records.reduce((v,r)=>v+r.stars,0)+'개':'오늘의 섬을 끝내면 점수와 별이 표시돼요.'}</p>
     ${best?`<b>최고 점수 · ${ISLANDS[weekIdx(best)].name} ${max}점</b>`:''}
+    ${review.length?`<p class="detail"><b>복습 추천 · ${ISLANDS[weekIdx(last.day)].name}</b><br>${review.join(', ')}에서 힌트를 쓰거나 다시 도전했어요.</p>`:''}
     ${!sample && prev ? `<p class="detail">이전 7일은 ${prev}일, 최근 7일은 ${records.length}일 풀었어요.</p>`:''}
   </section>`;
 }
@@ -2683,16 +2787,16 @@ function renderAgeGate() {
     app.innerHTML = `<div class="welcome pad">
       <img class="welcome-logo" src="logo.png" alt="퍼즐라고">
       <h1>${duel || incoming ? '친구의 도전장이 왔어요!' : '오늘의 퍼즐로 섬을 키워요'}</h1>
-      <p>${incoming ? modeName(incoming.mode)+' 모드로 친구와 같은 퍼즐을 풀어 보세요.' : duel ? '친구와 같은 문제를 풀고 기록을 비교해요.' : '매일 퍼즐을 마치면 작은 모래톱이 자라요.'}</p>
+      <p>${incoming ? modeName(incoming.mode)+' 모드로 친구와 같은 퍼즐을 풀어 보세요.' : duel ? '친구와 같은 문제를 풀고 기록을 비교해요.' : '하루 3문제 · 일요일은 5문제 · 목표 3분'}</p>
       <div class="welcome-map">${Island.art(6)}
         <div class="welcome-today" id="todayPreview">${duel ? emblem(6,34)+'<div><small>친구와 이어달리기</small><strong>'+modeName(duel.mode)+' 모드 · '+duel.score+'문제</strong></div>' : welcomeToday()}</div>
       </div>
       ${duel || incoming ? '' : `<fieldset class="welcome-level"><legend>난이도 선택</legend>
-        <div class="grid g3">${MODES.map(m => `<button class="mode" data-level="${m.id}" aria-pressed="${mode===m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
+        <div class="grid g3">${MODES.map(m => `<button class="mode" data-level="${m.id}" aria-pressed="${mode===m.id}"><b>${m.who}</b><small>${m.name}</small></button>`).join('')}</div>
       </fieldset>`}
       ${Billing.testOnly && !duel ? '<h2>구독 확인 · 실제 청구 없음</h2>' : ''}
       <button class="btn gold" id="quickStart">${Billing.testOnly && !duel ? '확인하고 계속' : duel || incoming ? '도전장 열기' : '오늘의 퍼즐 시작하기'}<span aria-hidden="true">→</span></button>
-      <div class="welcome-options"><p class="welcome-info" id="ageInfo">출생연도를 입력하지 않으면 보호 모드로 시작해요.<br>로그인과 결제 없이 이 기기에만 기록해요.</p>
+      <div class="welcome-options"><p class="welcome-info" id="ageInfo">출생연도 생략 시 어린이 보호 모드로 시작해요.<br>로그인과 결제 없이 이 기기에만 기록해요.</p>
       <details class="welcome-age" ${Billing.testOnly ? 'open' : ''}><summary>출생연도 입력 (선택)</summary>${ageField}</details></div>
       ${helpLinks()}
     </div>`;
@@ -2712,7 +2816,7 @@ function renderAgeGate() {
     if (!first) { ok.disabled = !sel.value; return; }
     app.querySelector('#ageInfo').textContent = sel.value
       ? '선택한 연령대에 맞춰 이용할 수 있는 기능을 설정해요.'
-      : '출생연도 없이 보호 모드로 시작해요. 기록은 이 기기에만 남아요.';
+      : '출생연도를 건너뛰면 보호 모드로 시작해요. 로그인과 결제 없이 이 기기에만 기록해요.';
   };
   ok.onclick = () => {
     const birth = Number(sel.value);
