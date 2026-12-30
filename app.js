@@ -803,7 +803,38 @@ function adaptiveNote() {
   return `${reason} 다음 도전은 ${modeName(dailyMode())} 모드예요.`;
 }
 
+// 오늘의 퍼즐과 독립된 몸풀기. 진행 중인 입력과 보상 기록은 건드리지 않는다.
+const warmups = [
+  ['달리기에서 2등을 추월했어요. 지금 몇 등일까요?', ['1등','2등','3등'], 1, '2등의 자리를 차지했어요. 1등은 아직 앞에 있어요.'],
+  ['조개 5개 중 내가 2개를 집었어요. 내 손에 몇 개가 있죠?', ['2개','3개','5개'], 0, '모래에 남은 건 3개, 손에 집은 건 2개예요.'],
+  ['등대가 4초마다 반짝여요. 첫 빛부터 네 번째 빛까지는?', ['8초','16초','12초'], 2, '빛은 네 번, 사이의 간격은 세 번이에요. 4초 × 3 = 12초!'],
+  ['배 옆 사다리의 세 칸이 물에 잠겼어요. 밀물로 배와 물이 두 칸 올라가면 몇 칸이 잠길까요?', ['3칸','5칸','1칸'], 0, '사다리도 배와 함께 떠올라서 잠긴 칸은 그대로예요.'],
+  ['섬에 배가 사흘마다 와요. 금요일에 왔다면 두 번 뒤에는 무슨 요일일까요?', ['월요일','수요일','목요일'], 2, '금요일에서 사흘 뒤는 월요일, 다시 사흘 뒤는 목요일이에요.'],
+  ['낚싯대와 미끼가 합쳐서 11코인. 낚싯대가 9코인 더 비싸면 미끼는?', ['2코인','1코인','3코인'], 1, '낚싯대 10코인, 미끼 1코인. 합은 11이고 차이는 9예요.'],
+  ['바위 3개를 일렬로 놓고, 이웃한 바위 사이마다 게가 한 마리씩. 모두 몇 마리?', ['2마리','3마리','4마리'], 0, '바위 · 게 · 바위 · 게 · 바위. 틈은 두 곳이에요.'],
+  ['지도를 반으로 접고 다시 반으로 접었어요. 펼치면 같은 크기의 칸이 몇 개죠?', ['2개','3개','4개'], 2, '접을 때마다 칸이 두 배가 돼요. 1 → 2 → 4!']
+];
+function warmupCard(day) {
+  const [question, choices] = warmups[dayNum(day) % warmups.length];
+  return `<section class="card warmup"><b>가볍게 한 문제</b><p>${question}</p>
+    <div class="grid g3">${choices.map((label,i)=>`<button class="btn line" data-warmup="${i}">${label}</button>`).join('')}</div>
+    <div role="status"></div></section>`;
+}
+function bindWarmup(day) {
+  const [, choices, answer, why] = warmups[dayNum(day) % warmups.length];
+  const buttons = app.querySelectorAll('[data-warmup]');
+  buttons.forEach(b => b.onclick = () => {
+    const correct = +b.dataset.warmup === answer;
+    buttons.forEach(x => {
+      x.disabled = true;
+      if (+x.dataset.warmup === answer) x.className = 'btn mint';
+    });
+    app.querySelector('.warmup [role=status]').textContent =
+      (correct ? '정답이에요! ' : '정답은 '+choices[answer]+'! ') + why;
+  });
+}
 function renderHome() {
+  const settingsOpen = app.querySelector('#homeSettings')?.open;
   renderedDay = today();
   const t = today(), wi = weekIdx(t), isl = ISLANDS[wi], done = !!S.log[t];
   const paused = pausedGame();
@@ -829,25 +860,30 @@ function renderHome() {
   ${invitationCard()}
   <div class="pad">${syncNote()}<div class="eyebrow">${dt.getMonth() + 1}월 ${dt.getDate()}일 ${isl.day}요일${S.claimed[30] ? ' <span class="tag solid" style="margin-left:4px">퍼즐 탐험가</span>' : ''}</div>
     <h1 style="margin:2px 0 0;font-size:30px;line-height:1.2">오늘은 ${isl.name}</h1></div>
-  <div class="pad" style="margin-top:16px">${streakCard()}<section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
+  <div class="pad" style="margin-top:16px"><section class="hero" ${S.claimed[100] ? 'style="border:4px solid var(--orange)"' : ''}>
     <div class="row" style="justify-content:space-between;align-items:flex-start">
-      <div><span class="tag ${done ? '' : 'solid'}">${done ? `별 ${S.log[t].stars}개 받음` : '오늘의 퍼즐'}</span>
+      <div><span class="tag ${done ? '' : 'solid'}">${done ? `별 ${S.log[t].stars}개 받음` : `오늘의 ${shellGoal(t)}문제 · ${modeName(dailyMode())}${S.adaptive ? ' 맞춤' : ''}`}</span>
         <div class="jua" style="font-size:25px;margin-top:14px;line-height:1.25">${isl.title}</div></div>
       <span class="emblem">${emblem(wi)}</span></div>
     <p style="font-size:14px;margin:8px 0 0;opacity:.9">${isl.desc}</p>
-    ${S.adaptive && !done ? `<div style="font-weight:bold;font-size:14px">맞춤 난이도 · ${modeName(dailyMode())}${dailyMode() === 'sprout' ? ' · 힌트 무료' : ' · 3단계만 힌트 또는 코인 사용'}</div>` : ''}
-    ${!done ? `<div class="shell-home">${shellIcon()} 오늘의 조개 ${shellsOn(t)}/${shellGoal(t)} · 한 문제에 하나씩</div>` : ''}
-    <div style="margin-top:12px;font-size:12.5px;opacity:.8">${wi === 6 ? '미니 퍼즐 5개 · ' : ROUNDS.map(x => x.name).join(', ') + '<br>'}별 3개, 코인 ${wi === 6 ? 75 : 25}개까지</div>
+    ${!done ? `<div class="shell-home">${shellIcon()} 조개 ${shellsOn(t)}/${shellGoal(t)} · ${dailyMode() === 'sprout' ? '힌트 무료' : '두 번째 단서까지 무료'}</div>` : ''}
     <button class="btn ${done ? 'white' : 'gold'}" data-play="${wi}" style="width:100%;margin-top:16px">${resumeToday ? '이어서 풀기 · ' + esc(paused.step) : done ? '한 번 더 풀어 보기' : solvedN ? `${ROUNDS[solvedN].name} 도전하기 (${solvedN}/3 통과)` : '풀러 가기'}</button>
   </section></div>
   ${paused && !resumeToday ? '<div class="pad" style="margin-top:16px"><button class="btn mint" style="width:100%" id="continuePuzzle">이어서 풀기 · '+esc(paused.label)+'</button></div>' : ''}
-  <div class="pad" style="margin-top:12px">${inviteButton()}</div>
+  <div class="pad home-menu">
+  ${streakCard()}
+  ${warmupCard(t)}
+  <details><summary>미션과 섬 성장</summary>
   <div class="pad" style="margin-top:16px">${missionCard(t)}</div>
   <div class="pad quest-home">${weeklyCard(t,true)}</div>
   <div class="pad" style="margin-top:16px">${islandCard()}</div>
-  ${feedback ? '<div class="pad" style="margin-top:16px">'+feedback+'</div>' : ''}
+  </details>
+  <details><summary>친구 도전장과 다른 게임</summary>
+  <div class="pad" style="margin-top:12px">${inviteButton()}</div>
   ${commuteCard() ? `<div class="pad" style="margin-top:16px">${commuteCard()}</div>` : ''}
   <div class="pad" style="margin-top:16px">${runCard()}</div>
+  </details>
+  <details id="homeSettings" ${settingsOpen ? 'open' : ''}><summary>난이도와 연습 퍼즐</summary>
   <div class="pad"><div class="sec"><h2>난이도</h2><span>${inProgress ? '오늘의 퍼즐 진행 중' : '직접 선택하면 자동 조절 해제'}</span></div>
     <section class="card" style="margin-bottom:12px">
       <div class="row" style="justify-content:space-between"><b>오늘의 퍼즐 자동 조절</b>
@@ -858,6 +894,9 @@ function renderHome() {
     <div class="grid g3">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${S.mode === m.id}"><b>${m.name}</b><small>${m.who}</small></button>`).join('')}</div>
     <div class="sec"><h2>이번 주 섬 여행</h2><span>${weekDone}/7 완료</span></div>
     <div class="week"><div class="grid g7" style="gap:4px">${days}</div></div>
+    </div></details>
+    ${feedback || ''}
+  </div><div class="pad">
     ${saveCard() ? `<div style="margin-top:16px">${saveCard()}</div>` : ''}
     <div style="margin-top:16px">${Billing.testOnly ? '' : isPlus() ? plusBanner('플러스 이용 중',`남은 힌트 ${extraHints()}개 · 지난 섬 · 7일 리포트`) : plusBanner()}</div>
     <p class="note" style="margin:18px 0">보상은 그날의 섬을 처음 끝냈을 때 한 번 받아요. 다른 섬은 눌러서 연습해요.</p>${helpLinks()}</div>
@@ -896,7 +935,7 @@ function renderHome() {
   if (paused && !resumeToday) app.querySelector('#continuePuzzle').onclick = () => {
     if (!resumePuzzle(r => JSON.stringify(r) === JSON.stringify(paused.r))) go('home');
   };
-  bindNav(); bindTrips(); bindRetry();
+  bindNav(); bindTrips(); bindRetry(); bindWarmup(t);
 }
 
 /* 퍼즐 화면 공통 */
@@ -2210,6 +2249,7 @@ function renderRewards() {
     <div class="pad" style="display:flex;flex-direction:column;gap:14px"><div class="seg" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${tab === id}" data-tab="${id}">${l}</button>`).join('')}</div>${tab === 'shop' ? '' : weeklyCard() + shellCollection()}${body}
     ${helpLinks()}</div>
     ${tabsNav('rewards')}`;
+  bindNav();
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderRewards(); });
   app.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
     const p = +b.dataset.p, id = b.dataset.buy; if (S.coins < p) return;

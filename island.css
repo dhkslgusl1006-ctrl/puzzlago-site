@@ -1,6 +1,23 @@
 .demo-badge{background:var(--teal2);color:white;font-size:12px;text-align:center;padding:6px}
 .demo-badge a{color:#ffda86}
 nav.tabs{grid-template-columns:repeat(4,1fr)}
+.home-menu{margin-top:16px}
+#app:has(.home-menu) .hero .jua{word-break:keep-all;text-wrap:balance}
+#app:has(.home-menu) .top .pill{white-space:nowrap}
+#app:has(.home-menu) .top img{min-width:0}
+@media(max-width:380px){
+  #app:has(.home-menu) .top .pill{padding-inline:6px;gap:3px}
+  #app:has(.home-menu) .top .row{gap:4px}
+}
+.home-menu details{border-bottom:1px solid var(--sand)}
+.home-menu summary{padding:16px 0;cursor:pointer;font-weight:700;color:var(--teal2)}
+.home-menu details>.pad{padding:0 0 14px}
+.home-menu .warmup{margin-bottom:10px}
+.warmup b{color:var(--teal2)}
+.warmup p,.warmup [role=status]:not(:empty){margin:8px 0 12px;line-height:1.45;word-break:keep-all}
+.warmup .btn{min-height:44px;padding:4px;font-size:15px}
+.warmup .mint:disabled{opacity:1}
+.warmup [role=status]:not(:empty){margin:14px 0 0;font-size:14px}
 .voyage{display:grid;gap:16px;padding:10px 18px 30px}
 .voyage h1,.voyage h2,.voyage p{margin:0}
 .voyage h1{font-size:28px;line-height:1.25}
